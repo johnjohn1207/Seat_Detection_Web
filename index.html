@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>即時空位平面圖｜Seat Detection</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Noto+Sans+TC:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-group">
+        <h1 class="venue-title" id="venueName">社課實驗教室</h1>
+        <div class="status-pill">
+          <span class="status-dot" id="connectionDot"></span>
+          <span id="connectionText">連線初始化中</span>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <div class="kpi-chip" aria-live="polite">
+          <span class="kpi-label">目前空位</span>
+          <span class="kpi-value tabular-nums" id="availableCount">0</span>
+          <span class="kpi-total tabular-nums" id="totalCount">/ 0</span>
+        </div>
+
+        <div class="mode-switch" role="tablist" aria-label="檢視模式切換">
+          <button class="mode-btn active" id="btnUserMode" type="button" role="tab" aria-selected="true">
+            使用者檢視
+          </button>
+          <button class="mode-btn" id="btnAdminMode" type="button" role="tab" aria-selected="false">
+            管理員模式
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <section class="toolbar" aria-label="座位篩選與狀態圖例">
+      <div class="filter-group">
+        <button class="pill-btn active" data-filter="all" type="button">全部座位</button>
+        <button class="pill-btn" data-filter="available" type="button">只看空位</button>
+        <button class="pill-btn" data-filter="pair" type="button">相鄰 2 人座</button>
+        <button class="pill-btn" data-filter="quad" type="button">相鄰 4 人座</button>
+      </div>
+
+      <div class="legend">
+        <span class="legend-item"><span class="legend-swatch available"></span>空位</span>
+        <span class="legend-item"><span class="legend-swatch occupied"></span>已占用</span>
+        <span class="legend-item"><span class="legend-swatch checking"></span>確認中</span>
+        <span class="legend-item"><span class="legend-swatch locked"></span>手動鎖定（M）</span>
+      </div>
+    </section>
+
+    <section class="admin-bar" id="adminBar" aria-label="管理員工具列">
+      <div class="admin-hint" id="adminHint">
+        點擊任一座位可手動點掉或恢復 AI 自動偵測；開啟編輯排版可拖曳座位位置。
+      </div>
+      <div class="admin-actions">
+        <button class="action-btn" id="btnToggleEdit" type="button">編輯平面圖排版</button>
+        <button class="action-btn primary" id="btnSaveLayout" type="button" style="display: none;">
+          儲存排版
+        </button>
+        <button class="action-btn" id="btnSeedFirestore" type="button" style="display: none;">
+          初始化測試座位至 Firestore
+        </button>
+        <button class="action-btn" id="btnSimToggle" type="button" style="display: none;">
+          模擬 AI 狀態變動
+        </button>
+      </div>
+    </section>
+
+    <section class="floorplan-card" id="floorplanCard" aria-label="2D 座位平面圖">
+      <div class="floorplan-scroll">
+        <div class="floorplan-stage" id="floorplanStage">
+          <div class="landmark landmark-top">講台 / 取餐區</div>
+          <div class="landmark landmark-bottom">入口 ENTRANCE</div>
+          <div id="tablesLayer"></div>
+          <div id="seatsLayer"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <aside class="detail-dock" id="detailDock" aria-label="座位詳情與操作">
+    <div class="dock-top">
+      <div>
+        <div class="dock-title-row">
+          <span class="dock-seat-name" id="dockSeatName">S01</span>
+          <span class="dock-badge available" id="dockStatusBadge">空位</span>
+        </div>
+        <div class="dock-meta tabular-nums" id="dockMetaText">AI 自動偵測｜已空出 0 分 00 秒</div>
+      </div>
+      <button class="dock-close" id="btnCloseDock" type="button" aria-label="關閉">×</button>
+    </div>
+
+    <div class="dock-admin-controls" id="dockAdminControls">
+      <div class="override-group">
+        <button class="override-btn" data-override="auto" type="button">AI 自動偵測</button>
+        <button class="override-btn" data-override="occupied" type="button">手動點掉（有人）</button>
+        <button class="override-btn" data-override="available" type="button">手動設為空位</button>
+      </div>
+
+      <div class="edit-fields">
+        <label class="field-inline">
+          顯示名稱
+          <input id="inputSeatLabel" type="text" maxlength="12" />
+        </label>
+        <label class="field-inline">
+          所屬桌號
+          <input id="inputTableId" type="text" maxlength="10" />
+        </label>
+        <button class="action-btn primary" id="btnApplySeatMeta" type="button">更新標籤</button>
+      </div>
+    </div>
+  </aside>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
