@@ -3,125 +3,217 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>即時空位平面圖｜Seat Detection</title>
+  <title>餐廳空位平面圖｜即時座位監控</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Noto+Sans+TC:wght@500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=2" />
 </head>
 <body>
-  <header class="app-header">
-    <div class="header-inner">
-      <div class="brand-group">
-        <h1 class="venue-title" id="venueName">社課實驗教室</h1>
-        <div class="status-pill">
-          <span class="status-dot" id="connectionDot"></span>
-          <span id="connectionText">連線初始化中</span>
+  <div class="pos-shell">
+    <!-- 左側主區域：暖木質建築平面圖 -->
+    <main class="plan-pane" aria-label="2D 餐廳建築平面圖">
+      <div class="plan-topbar">
+        <div class="plan-legend">
+          <span class="legend-item"><span class="swatch swatch-avail"></span>空位</span>
+          <span class="legend-item"><span class="swatch swatch-occ"></span>有人</span>
+          <span class="legend-item"><span class="swatch swatch-check"></span>確認中</span>
+          <span class="legend-item"><span class="swatch swatch-manual">手</span>手動鎖定</span>
+        </div>
+
+        <div class="filter-bar" role="group" aria-label="空位篩選">
+          <button class="seg-btn active" data-filter="all" type="button">全部</button>
+          <button class="seg-btn" data-filter="available" type="button">只看空位</button>
+          <button class="seg-btn" data-filter="pair" type="button">2 人以上同桌</button>
+          <button class="seg-btn" data-filter="quad" type="button">4 人同桌</button>
         </div>
       </div>
 
-      <div class="header-right">
-        <div class="kpi-chip" aria-live="polite">
-          <span class="kpi-label">目前空位</span>
-          <span class="kpi-value tabular-nums" id="availableCount">0</span>
-          <span class="kpi-total tabular-nums" id="totalCount">/ 0</span>
+      <div class="plan-viewport" id="planViewport">
+        <div class="floorplan-board" id="floorplanStage">
+          <!-- 建築底圖（牆壁、窗戶、開門弧線、取餐櫃檯、工作站） -->
+          <svg
+            class="arch-layer"
+            viewBox="0 0 880 560"
+            width="880"
+            height="560"
+            aria-hidden="true"
+          >
+            <defs>
+              <pattern id="hatchPattern" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <line x1="0" y1="0" x2="0" y2="8" stroke="#c8c2b6" stroke-width="1.5" />
+              </pattern>
+            </defs>
+
+            <!-- 室內主地板 -->
+            <rect x="24" y="24" width="832" height="512" fill="#f3f1ec" />
+
+            <!-- 上方：取餐區 / 講台與作業區 -->
+            <rect x="24" y="24" width="832" height="68" fill="#e6e2d9" />
+            <rect x="260" y="62" width="360" height="24" fill="#8c4a1c" stroke="#5a2e0e" stroke-width="1.5" />
+            <text x="440" y="78" text-anchor="middle" class="arch-label-light">取餐櫃檯 / 講台區</text>
+            <line x1="24" y1="92" x2="856" y2="92" stroke="#c9c3b8" stroke-width="1.5" stroke-dasharray="6 4" />
+
+            <!-- 左側：餐具回收 / 工作站隔間 -->
+            <rect x="24" y="380" width="96" height="156" fill="#e4e0d7" stroke="#2b2927" stroke-width="2" />
+            <rect x="34" y="394" width="76" height="28" fill="url(#hatchPattern)" stroke="#9e988c" stroke-width="1" />
+            <text x="72" y="472" text-anchor="middle" class="arch-label">工作站</text>
+            <text x="72" y="489" text-anchor="middle" class="arch-sublabel">回收 / 餐具</text>
+
+            <!-- 走道引導標示 -->
+            <text x="440" y="328" text-anchor="middle" class="arch-aisle">主 走 道</text>
+
+            <!-- 建築外牆（粗黑實線，底部預留入口門開口） -->
+            <path
+              d="M 24 24 H 856 V 536 H 510 M 370 536 H 24 V 24"
+              fill="none"
+              stroke="#2b2927"
+              stroke-width="6"
+              stroke-linecap="square"
+            />
+
+            <!-- 左側窗戶線條（雙細線表示採光窗） -->
+            <line x1="24" y1="130" x2="24" y2="340" stroke="#f3f1ec" stroke-width="6" />
+            <line x1="21" y1="130" x2="21" y2="340" stroke="#2b2927" stroke-width="1.5" />
+            <line x1="27" y1="130" x2="27" y2="340" stroke="#2b2927" stroke-width="1.5" />
+            <text x="40" y="238" class="arch-sublabel" transform="rotate(-90 40 238)" text-anchor="middle">靠 窗 區</text>
+
+            <!-- 底部雙開入口門與建築開門弧線 -->
+            <line x1="370" y1="536" x2="370" y2="472" stroke="#2b2927" stroke-width="2.5" />
+            <path d="M 370 472 A 64 64 0 0 1 434 536" fill="none" stroke="#8f897e" stroke-width="1.2" stroke-dasharray="4 3" />
+            <line x1="510" y1="536" x2="510" y2="472" stroke="#2b2927" stroke-width="2.5" />
+            <path d="M 510 472 A 64 64 0 0 0 446 536" fill="none" stroke="#8f897e" stroke-width="1.2" stroke-dasharray="4 3" />
+            <rect x="402" y="524" width="76" height="22" fill="#2b2927" />
+            <text x="440" y="539" text-anchor="middle" class="arch-door-label">入口</text>
+          </svg>
+
+          <!-- 動態桌子層（暖原木桌面 + 桌號） -->
+          <div class="tables-layer" id="tablesLayer"></div>
+          <!-- 動態椅子層（真實俯視方向椅子） -->
+          <div class="seats-layer" id="seatsLayer"></div>
+        </div>
+      </div>
+
+      <!-- 編輯排版時的頂部提示條 -->
+      <div class="edit-banner" id="editBanner">
+        <span>排版編輯模式：直接拖曳任一椅子調整位置（自動對齊 10px 網格），完成後請按右側「儲存排版」。</span>
+      </div>
+    </main>
+
+    <!-- 右側固定 POS 控制與狀態欄 -->
+    <aside class="pos-sidebar" aria-label="座位統計與操作面板">
+      <!-- 1. 場地與連線狀態 -->
+      <section class="side-section side-header">
+        <div class="venue-row">
+          <h1 class="venue-name" id="venueName">社課實驗教室</h1>
+          <select class="env-select" id="envSelect" aria-label="選擇資料環境">
+            <option value="ui_dev">ui_dev（隔離）</option>
+            <option value="test">test（實機）</option>
+          </select>
+        </div>
+        <div class="conn-row">
+          <span class="conn-dot" id="connectionDot"></span>
+          <span class="conn-text" id="connectionText">連線中</span>
+        </div>
+      </section>
+
+      <!-- 2. POS 大字體空位計數器 -->
+      <section class="side-section kpi-grid" aria-live="polite">
+        <div class="kpi-cell kpi-avail">
+          <span class="kpi-title">可用空位</span>
+          <span class="kpi-num tabular-nums" id="availableCount">0</span>
+        </div>
+        <div class="kpi-cell kpi-occ">
+          <span class="kpi-title">已占用</span>
+          <span class="kpi-num tabular-nums" id="occupiedCount">0</span>
+        </div>
+        <div class="kpi-cell">
+          <span class="kpi-title">總座位</span>
+          <span class="kpi-num tabular-nums" id="totalCount">0</span>
+        </div>
+      </section>
+
+      <!-- 3. 選中座位詳情與操作區（常駐顯示，不彈窗） -->
+      <section class="side-section inspector-section">
+        <div class="section-label">座位資訊與操作</div>
+
+        <div class="inspector-empty" id="inspectorEmpty">
+          點選左側平面圖上的任一張椅子，即可查看狀態持續時間；管理員模式下可直接點掉或調整座號。
         </div>
 
-        <div class="mode-switch" role="tablist" aria-label="檢視模式切換">
-          <button class="mode-btn active" id="btnUserMode" type="button" role="tab" aria-selected="true">
-            使用者檢視
+        <div class="inspector-body" id="inspectorBody" style="display: none;">
+          <div class="inspector-head">
+            <div>
+              <div class="inspector-title" id="dockSeatName">A1</div>
+              <div class="inspector-id" id="dockSeatId">ID: S01</div>
+            </div>
+            <span class="status-tag" id="dockStatusBadge">空位</span>
+          </div>
+
+          <div class="inspector-meta tabular-nums" id="dockMetaText">
+            AI 即時偵測｜已空出 0 分 00 秒
+          </div>
+
+          <!-- 管理員 POS 手動點位操作 -->
+          <div class="admin-only-block" id="dockAdminControls">
+            <div class="sub-label">手動位子機控制</div>
+            <div class="pos-btn-grid">
+              <button class="pos-btn" data-override="auto" type="button">AI 自動</button>
+              <button class="pos-btn" data-override="occupied" type="button">點掉（有人）</button>
+              <button class="pos-btn" data-override="available" type="button">設為空位</button>
+            </div>
+
+            <div class="sub-label">座位屬性</div>
+            <div class="prop-grid">
+              <label class="prop-field">
+                <span>顯示座號</span>
+                <input id="inputSeatLabel" type="text" maxlength="10" />
+              </label>
+              <label class="prop-field">
+                <span>所屬桌號</span>
+                <input id="inputTableId" type="text" maxlength="8" />
+              </label>
+              <label class="prop-field">
+                <span>椅背朝向</span>
+                <select id="selectFacing">
+                  <option value="top">朝上（桌在下方）</option>
+                  <option value="bottom">朝下（桌在上方）</option>
+                  <option value="left">朝左（桌在右方）</option>
+                  <option value="right">朝右（桌在左方）</option>
+                </select>
+              </label>
+            </div>
+            <button class="pos-btn full primary" id="btnApplySeatMeta" type="button">套用座位屬性</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. 底部模式切換與排版管理 -->
+      <section class="side-section side-footer">
+        <div class="mode-tabs" role="tablist" aria-label="檢視模式">
+          <button class="mode-tab active" id="btnUserMode" type="button" role="tab">使用者檢視</button>
+          <button class="mode-tab" id="btnAdminMode" type="button" role="tab">管理員模式</button>
+        </div>
+
+        <div class="admin-tools" id="adminTools" style="display: none;">
+          <button class="pos-btn full" id="btnToggleEdit" type="button">編輯平面圖排版</button>
+          <button class="pos-btn full primary" id="btnSaveLayout" type="button" style="display: none;">
+            儲存排版至雲端
           </button>
-          <button class="mode-btn" id="btnAdminMode" type="button" role="tab" aria-selected="false">
-            管理員模式
+          <button class="pos-btn full" id="btnSeedFirestore" type="button" style="display: none;">
+            初始化 12 筆範例座位（ui_dev）
+          </button>
+          <button class="pos-btn full" id="btnSimToggle" type="button" style="display: none;">
+            模擬 AI 狀態變動
           </button>
         </div>
-      </div>
-    </div>
-  </header>
+      </section>
+    </aside>
+  </div>
 
-  <main class="main-container">
-    <section class="toolbar" aria-label="座位篩選與狀態圖例">
-      <div class="filter-group">
-        <button class="pill-btn active" data-filter="all" type="button">全部座位</button>
-        <button class="pill-btn" data-filter="available" type="button">只看空位</button>
-        <button class="pill-btn" data-filter="pair" type="button">相鄰 2 人座</button>
-        <button class="pill-btn" data-filter="quad" type="button">相鄰 4 人座</button>
-      </div>
-
-      <div class="legend">
-        <span class="legend-item"><span class="legend-swatch available"></span>空位</span>
-        <span class="legend-item"><span class="legend-swatch occupied"></span>已占用</span>
-        <span class="legend-item"><span class="legend-swatch checking"></span>確認中</span>
-        <span class="legend-item"><span class="legend-swatch locked"></span>手動鎖定（M）</span>
-      </div>
-    </section>
-
-    <section class="admin-bar" id="adminBar" aria-label="管理員工具列">
-      <div class="admin-hint" id="adminHint">
-        點擊任一座位可手動點掉或恢復 AI 自動偵測；開啟編輯排版可拖曳座位位置。
-      </div>
-      <div class="admin-actions">
-        <button class="action-btn" id="btnToggleEdit" type="button">編輯平面圖排版</button>
-        <button class="action-btn primary" id="btnSaveLayout" type="button" style="display: none;">
-          儲存排版
-        </button>
-        <button class="action-btn" id="btnSeedFirestore" type="button" style="display: none;">
-          初始化測試座位至 Firestore
-        </button>
-        <button class="action-btn" id="btnSimToggle" type="button" style="display: none;">
-          模擬 AI 狀態變動
-        </button>
-      </div>
-    </section>
-
-    <section class="floorplan-card" id="floorplanCard" aria-label="2D 座位平面圖">
-      <div class="floorplan-scroll">
-        <div class="floorplan-stage" id="floorplanStage">
-          <div class="landmark landmark-top">講台 / 取餐區</div>
-          <div class="landmark landmark-bottom">入口 ENTRANCE</div>
-          <div id="tablesLayer"></div>
-          <div id="seatsLayer"></div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <aside class="detail-dock" id="detailDock" aria-label="座位詳情與操作">
-    <div class="dock-top">
-      <div>
-        <div class="dock-title-row">
-          <span class="dock-seat-name" id="dockSeatName">S01</span>
-          <span class="dock-badge available" id="dockStatusBadge">空位</span>
-        </div>
-        <div class="dock-meta tabular-nums" id="dockMetaText">AI 自動偵測｜已空出 0 分 00 秒</div>
-      </div>
-      <button class="dock-close" id="btnCloseDock" type="button" aria-label="關閉">×</button>
-    </div>
-
-    <div class="dock-admin-controls" id="dockAdminControls">
-      <div class="override-group">
-        <button class="override-btn" data-override="auto" type="button">AI 自動偵測</button>
-        <button class="override-btn" data-override="occupied" type="button">手動點掉（有人）</button>
-        <button class="override-btn" data-override="available" type="button">手動設為空位</button>
-      </div>
-
-      <div class="edit-fields">
-        <label class="field-inline">
-          顯示名稱
-          <input id="inputSeatLabel" type="text" maxlength="12" />
-        </label>
-        <label class="field-inline">
-          所屬桌號
-          <input id="inputTableId" type="text" maxlength="10" />
-        </label>
-        <button class="action-btn primary" id="btnApplySeatMeta" type="button">更新標籤</button>
-      </div>
-    </div>
-  </aside>
-
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=2"></script>
 </body>
 </html>
