@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css?v=2" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
 </head>
 <body>
   <div class="pos-shell">
@@ -97,9 +97,28 @@
         </div>
       </div>
 
+      <!-- [新增功能 #5] 心跳逾時 / 偵測離線提示條 -->
+      <div class="offline-banner" id="offlineBanner" style="display: none;">
+        偵測端目前離線或逾時未回報心跳，畫面僅顯示最後紀錄狀態。
+      </div>
+
       <!-- 編輯排版時的頂部提示條 -->
       <div class="edit-banner" id="editBanner">
-        <span>排版編輯模式：直接拖曳任一椅子調整位置（自動對齊 10px 網格），完成後請按右側「儲存排版」。</span>
+        <span>排版編輯模式：拖曳椅子或桌子調整位置，可新增圓桌 / 長桌 / 吧台，完成後請按右側「儲存排版」。</span>
+      </div>
+
+      <!-- 即時 AI 辨識預覽子母窗（辨識執行中自動浮現） -->
+      <div class="live-monitor" id="liveMonitor" style="display: none;">
+        <div class="monitor-bar">
+          <span class="monitor-title" id="monitorTitle">即時辨識畫面</span>
+          <div class="monitor-btns">
+            <button class="monitor-btn" id="btnToggleMonitorSize" type="button">放大</button>
+            <button class="monitor-btn" id="btnHideMonitor" type="button">隱藏</button>
+          </div>
+        </div>
+        <div class="monitor-body">
+          <img id="livePreviewImg" alt="即時 AI 辨識預覽" />
+        </div>
       </div>
     </main>
 
@@ -177,17 +196,34 @@
                 <input id="inputTableId" type="text" maxlength="8" />
               </label>
               <label class="prop-field">
-                <span>椅背朝向</span>
-                <select id="selectFacing">
-                  <option value="top">朝上（桌在下方）</option>
-                  <option value="bottom">朝下（桌在上方）</option>
-                  <option value="left">朝左（桌在右方）</option>
-                  <option value="right">朝右（桌在左方）</option>
-                </select>
+                <span>椅背角度（<strong id="angleDisplay">0°</strong>）</span>
+                <input id="inputAngle" type="range" min="0" max="355" step="5" value="0" />
               </label>
+              <div class="angle-presets">
+                <button class="mini-btn" data-angle="0" type="button">上 0°</button>
+                <button class="mini-btn" data-angle="90" type="button">右 90°</button>
+                <button class="mini-btn" data-angle="180" type="button">下 180°</button>
+                <button class="mini-btn" data-angle="270" type="button">左 270°</button>
+              </div>
             </div>
             <button class="pos-btn full primary" id="btnApplySeatMeta" type="button">套用座位屬性</button>
           </div>
+        </div>
+
+        <!-- [新增功能 #4A] 編輯模式：選中桌子屬性 -->
+        <div class="table-inspector" id="tableInspector" style="display: none;">
+          <div class="sub-label">選中桌子設定（不規則桌椅）</div>
+          <div class="prop-grid">
+            <label class="prop-field">
+              <span>桌名</span>
+              <input id="inputCustomTableLabel" type="text" maxlength="10" />
+            </label>
+            <label class="prop-field">
+              <span>旋轉（<strong id="tableAngleDisplay">0°</strong>）</span>
+              <input id="inputCustomTableAngle" type="range" min="0" max="355" step="5" value="0" />
+            </label>
+          </div>
+          <button class="pos-btn full" id="btnDeleteSelectedTable" type="button">刪除此桌子</button>
         </div>
       </section>
 
@@ -200,20 +236,77 @@
 
         <div class="admin-tools" id="adminTools" style="display: none;">
           <button class="pos-btn full" id="btnToggleEdit" type="button">編輯平面圖排版</button>
+
+          <!-- [新增功能 #4A] 不規則桌椅工具列（編輯排版時顯示） -->
+          <div class="shape-tools" id="shapeTools" style="display: none;">
+            <button class="pos-btn" data-add-table="round" type="button">+ 圓桌</button>
+            <button class="pos-btn" data-add-table="rect" type="button">+ 長桌</button>
+            <button class="pos-btn" data-add-table="bar" type="button">+ 吧台</button>
+          </div>
+
           <button class="pos-btn full primary" id="btnSaveLayout" type="button" style="display: none;">
             儲存排版至雲端
+          </button>
+
+          <!-- [新增功能 #4B] 四點 Homography 斜拍透視校正 -->
+          <button class="pos-btn full" id="btnOpenHomography" type="button">
+            斜拍四點透視校正（Homography）
           </button>
           <button class="pos-btn full" id="btnSeedFirestore" type="button" style="display: none;">
             初始化 12 筆範例座位（ui_dev）
           </button>
+          <button class="pos-btn full" id="btnClearFirestore" type="button" style="display: none;">
+            清空所有座位（ui_dev）
+          </button>
           <button class="pos-btn full" id="btnSimToggle" type="button" style="display: none;">
             模擬 AI 狀態變動
           </button>
+
+          <!-- 本機 MP4 影片上傳辨識面板 -->
+          <div class="video-runner-box" id="videoRunnerBox">
+            <div class="sub-label">影片上傳辨識（本機 Python）</div>
+            <div class="runner-status" id="runnerStatusText">檢查本機辨識服務中</div>
+            <input class="file-input" id="inputVideoFile" type="file" accept="video/mp4,video/*" />
+            <div class="runner-opts">
+              <label><input id="chkShowWindow" type="checkbox" checked /> 顯示辨識視窗</label>
+              <label><input id="chkLoopVideo" type="checkbox" checked /> 循環播放</label>
+            </div>
+            <div class="runner-actions">
+              <button class="pos-btn primary" id="btnUploadVideo" type="button">上傳並辨識</button>
+              <button class="pos-btn" id="btnStopVideo" type="button" disabled>停止辨識</button>
+            </div>
+          </div>
         </div>
       </section>
     </aside>
   </div>
 
-  <script type="module" src="./app.js?v=2"></script>
+  <!-- [新增功能 #4B] 四點 Homography 透視校正視窗 -->
+  <div class="modal-backdrop" id="homographyModal" style="display: none;">
+    <div class="modal-box">
+      <div class="modal-head">
+        <span>斜拍四點透視校正（Homography）</span>
+        <button class="monitor-btn" id="btnCloseHomography" type="button">關閉</button>
+      </div>
+      <div class="modal-desc">
+        請在下方 640 × 480 鏡頭畫面中，依順時針順序點選座位區地板 / 桌面的 4 個角點：
+        <strong>1. 左上 -> 2. 右上 -> 3. 右下 -> 4. 左下</strong>，系統將自動把斜拍梯形座標還原為正俯視平面圖。
+      </div>
+      <div class="calib-wrap">
+        <img id="calibBgImg" alt="" />
+        <canvas id="calibCanvas" width="640" height="480"></canvas>
+      </div>
+      <div class="modal-footer">
+        <span class="calib-status" id="calibStatusText">已點選 0 / 4 個角點</span>
+        <div class="modal-actions">
+          <button class="pos-btn" id="btnResetCalibPts" type="button">重選 4 點</button>
+          <button class="pos-btn" id="btnClearHomography" type="button">清除校正</button>
+          <button class="pos-btn primary" id="btnSaveHomography" type="button" disabled>儲存校正矩陣</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js?v=7"></script>
 </body>
 </html>

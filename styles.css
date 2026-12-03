@@ -247,6 +247,31 @@ body {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
+/* [新增功能 #4A] 圓桌、吧台與編輯模式可拖曳桌子 */
+.wood-table.shape-round {
+  border-radius: 50%;
+}
+
+.wood-table.shape-bar {
+  border-radius: 2px;
+  background: linear-gradient(180deg, #74421f 0%, #5e3417 100%);
+}
+
+.wood-table.editable {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.wood-table.editable.selected {
+  outline: 2.5px solid var(--line-dark);
+  outline-offset: 2px;
+}
+
+.wood-table.dragging {
+  cursor: grabbing;
+  z-index: 20;
+}
+
 .wood-table-num {
   font-size: 15px;
   font-weight: 700;
@@ -283,43 +308,23 @@ body {
   z-index: 10;
 }
 
-/* 椅背條（依朝向貼在椅子外側，模擬真實建築俯視圖） */
+/* 椅背條（預設固定於上方，搭配 chair-node 整體 360 度旋轉實現任意方向） */
 .chair-back {
   position: absolute;
-  background: var(--avail-back);
-  pointer-events: none;
-}
-
-.chair-node.facing-top .chair-back {
   top: -1.5px;
   left: 3px;
   right: 3px;
   height: 6px;
   border-radius: 2px 2px 0 0;
+  background: var(--avail-back);
+  pointer-events: none;
 }
 
-.chair-node.facing-bottom .chair-back {
-  bottom: -1.5px;
-  left: 3px;
-  right: 3px;
-  height: 6px;
-  border-radius: 0 0 2px 2px;
-}
-
-.chair-node.facing-left .chair-back {
-  left: -1.5px;
-  top: 3px;
-  bottom: 3px;
-  width: 6px;
-  border-radius: 2px 0 0 2px;
-}
-
-.chair-node.facing-right .chair-back {
-  right: -1.5px;
-  top: 3px;
-  bottom: 3px;
-  width: 6px;
-  border-radius: 0 2px 2px 0;
+.chair-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
 }
 
 .chair-label {
@@ -716,6 +721,270 @@ body {
 .admin-tools {
   display: flex;
   flex-direction: column;
+  gap: 6px;
+}
+
+/* 本機 MP4 影片上傳辨識區塊 */
+.video-runner-box {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.runner-status {
+  font-size: 11px;
+  padding: 5px 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--line);
+  color: var(--ink-muted);
+  word-break: break-all;
+}
+
+.runner-status.running {
+  background: var(--avail-fill);
+  border-color: var(--avail-border);
+  color: var(--avail-text);
+  font-weight: 600;
+}
+
+.runner-status.error {
+  background: #fef2f2;
+  border-color: #dc2626;
+  color: #991b1b;
+}
+
+.file-input {
+  font-size: 11px;
+  color: var(--ink);
+  width: 100%;
+}
+
+.runner-opts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.runner-opts label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.runner-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.pos-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 即時 AI 辨識子母監控窗（POS 風格實線外框） */
+.live-monitor {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  width: 340px;
+  background: #1c1a18;
+  border: 2px solid var(--line-dark);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+}
+
+.live-monitor.expanded {
+  width: min(600px, calc(100% - 36px));
+}
+
+.monitor-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--line-dark);
+  color: #f5f3ee;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.monitor-btns {
+  display: flex;
+  gap: 4px;
+}
+
+.monitor-btn {
+  border: 1px solid #6b665e;
+  background: transparent;
+  color: #f5f3ee;
+  font-size: 11px;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+
+.monitor-btn:hover {
+  background: #46423d;
+}
+
+.monitor-body {
+  background: #11100f;
+  min-height: 190px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.monitor-body img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* [新增功能 #5] 心跳逾時離線警示條與平面圖半透明 */
+.offline-banner {
+  padding: 7px 20px;
+  background: #7f1d1d;
+  color: #fef2f2;
+  font-size: 12px;
+  font-weight: 600;
+  border-top: 1px solid #450a0a;
+}
+
+.floorplan-board.offline-dim {
+  opacity: 0.72;
+}
+
+/* [新增功能 #4A] 角度快捷鍵、桌子工具列與編輯器 */
+.angle-presets {
+  grid-column: span 2;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.mini-btn {
+  border: 1px solid #bfb9ad;
+  background: var(--bg-subtle);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+
+.mini-btn:hover {
+  background: #e5e2da;
+}
+
+.shape-tools {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.table-inspector {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+/* [新增功能 #4B] Homography 四點透視校正視窗 */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 18, 16, 0.62);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal-box {
+  width: min(688px, 100%);
+  background: #ffffff;
+  border: 2px solid var(--line-dark);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: var(--line-dark);
+  color: #f5f3ee;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.modal-desc {
+  padding: 10px 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--line);
+}
+
+.calib-wrap {
+  position: relative;
+  width: 640px;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
+  margin: 12px auto;
+  background: #181715;
+  border: 1px solid var(--line-dark);
+}
+
+.calib-wrap img,
+.calib-wrap canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.calib-wrap img {
+  object-fit: fill;
+  pointer-events: none;
+}
+
+.calib-wrap canvas {
+  cursor: crosshair;
+}
+
+.modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  background: #faf9f6;
+}
+
+.calib-status {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.modal-actions {
+  display: flex;
   gap: 6px;
 }
 
