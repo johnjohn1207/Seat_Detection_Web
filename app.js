@@ -1,5 +1,4 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
-// [符合 SPEC.md Section 3] 引入 Firebase Auth（Google 帳號登入 + 白名單權限）
 import {
   GoogleAuthProvider,
   getAuth,
@@ -12,33 +11,19 @@ import {
   doc,
   getFirestore,
   onSnapshot,
-  serverTimestamp,
   setDoc,
   writeBatch,
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 import { ADMIN_EMAILS, RESTAURANT_ID, VENUE_NAME, firebaseConfig } from "./firebase-config.js";
-// [新增功能 #4B] 引入四點 Homography 透視校正工具
-import { applyHomography, computeHomography } from "./homography.js";
 
 const GRID_STEP = 10;
 const CHAIR_W = 52;
 const CHAIR_H = 46;
 const STAGE_W = 880;
 const STAGE_H = 560;
-const CAM_W = 640;
-const CAM_H = 480;
 const RUNNER_API_BASE = "http://127.0.0.1:8001";
-// [符合 SPEC.md Section 5.3] 2D 俯視空間相鄰空位歐氏距離門檻（px）
 const ADJACENT_RADIUS_PX = 120;
-// [新增功能 #5] 心跳逾時門檻（秒）：Python 每 15 秒送一次，超過 35 秒視為斷線
 const HEARTBEAT_TIMEOUT_SECONDS = 35;
-// [新增功能 #4B] Homography 目標平面圖區域（順時針：左上、右上、右下、左下）
-const FLOORPLAN_DST_QUAD = [
-  [110, 120],
-  [770, 120],
-  [770, 450],
-  [110, 450],
-];
 
 const els = {
   venueName: document.getElementById("venueName"),
@@ -77,10 +62,7 @@ const els = {
   btnToggleEdit: document.getElementById("btnToggleEdit"),
   shapeTools: document.getElementById("shapeTools"),
   btnSaveLayout: document.getElementById("btnSaveLayout"),
-  btnOpenHomography: document.getElementById("btnOpenHomography"),
-  btnSeedFirestore: document.getElementById("btnSeedFirestore"),
   btnClearFirestore: document.getElementById("btnClearFirestore"),
-  btnSimToggle: document.getElementById("btnSimToggle"),
   runnerStatusText: document.getElementById("runnerStatusText"),
   inputVideoFile: document.getElementById("inputVideoFile"),
   chkShowWindow: document.getElementById("chkShowWindow"),
@@ -92,14 +74,6 @@ const els = {
   livePreviewImg: document.getElementById("livePreviewImg"),
   btnToggleMonitorSize: document.getElementById("btnToggleMonitorSize"),
   btnHideMonitor: document.getElementById("btnHideMonitor"),
-  homographyModal: document.getElementById("homographyModal"),
-  btnCloseHomography: document.getElementById("btnCloseHomography"),
-  calibBgImg: document.getElementById("calibBgImg"),
-  calibCanvas: document.getElementById("calibCanvas"),
-  calibStatusText: document.getElementById("calibStatusText"),
-  btnResetCalibPts: document.getElementById("btnResetCalibPts"),
-  btnClearHomography: document.getElementById("btnClearHomography"),
-  btnSaveHomography: document.getElementById("btnSaveHomography"),
   authBar: document.getElementById("authBar"),
   btnGoogleLogin: document.getElementById("btnGoogleLogin"),
   authSignedIn: document.getElementById("authSignedIn"),
@@ -119,86 +93,37 @@ const state = {
   unsubscribeMeta: null,
   restaurantId: RESTAURANT_ID || "ui_dev",
   mode: "user", // "user" | "admin"
-  filter: "all", // "all" | "available" | "pair" | "quad"
+  filter: "all", // "all" | "available" | "pair" | "quad" | "outlet"
   isEditingLayout: false,
   selectedSeatId: null,
   selectedTableId: null,
   seats: {},
   draftLayout: {},
-  // [新增功能 #5] 主文件心跳狀態
+  tables: [],
+  draftTables: [],
   meta: {
     camera_status: null,
     last_heartbeat_sec: null,
   },
-  // [新增功能 #4A] 獨立不規則桌子清單（round / rect / bar）
-  customTables: [],
-  draftTables: [],
-  // [個人擴充 #9] Python 自動偵測的餐桌錨點（用於 Seatify 桌為錨點環繞排版）
-  autoTables: [],
-  // [新增功能 #4B] 四點 Homography 矩陣與校正點
-  homography: null,
-  calibPoints: [],
   monitorHiddenByUser: false,
   activePreviewRunKey: null,
 };
 
-/** 依 7 張學餐實景照建立正式範例格局：中央長桌 A1/A2、木紋柱插座桌 B1、自助餐高腳吧台 C1 */
-function createCafeteriaTables() {
-  return [
-    { id: "tbl_a1", shape: "rect", x: 170, y: 174, w: 230, h: 52, angle: 0, label: "中央長桌 A1", has_outlet: false },
-    { id: "tbl_a2", shape: "rect", x: 170, y: 344, w: 230, h: 52, angle: 0, label: "中央長桌 A2", has_outlet: false },
-    { id: "tbl_b1", shape: "round", x: 560, y: 168, w: 158, h: 158, angle: 0, label: "柱邊桌 B1", has_outlet: true },
-    { id: "tbl_c1", shape: "bar", x: 540, y: 392, w: 260, h: 40, angle: 0, label: "高腳吧台 C1", has_outlet: true },
-  ];
-}
-
-function createDemoSeats() {
-  const now = Math.floor(Date.now() / 1000);
-  return {
-    // 中央白色長桌 A1（上下各 3 席，對應圖 2、圖 6 紅白塑膠椅主實驗區）
-    S01: { id: "S01", label: "A1-1", status: "available", manual_override: null, updatedAtSec: now - 320, layout: { x: 185, y: 120, table_id: "A1", angle: 0 } },
-    S02: { id: "S02", label: "A1-2", status: "available", manual_override: null, updatedAtSec: now - 190, layout: { x: 258, y: 120, table_id: "A1", angle: 0 } },
-    S03: { id: "S03", label: "A1-3", status: "occupied", manual_override: null, updatedAtSec: now - 640, layout: { x: 332, y: 120, table_id: "A1", angle: 0 } },
-    S04: { id: "S04", label: "A1-4", status: "available", manual_override: null, updatedAtSec: now - 210, layout: { x: 185, y: 234, table_id: "A1", angle: 180 } },
-    S05: { id: "S05", label: "A1-5", status: "occupied", manual_override: null, updatedAtSec: now - 510, layout: { x: 258, y: 234, table_id: "A1", angle: 180 } },
-    S06: { id: "S06", label: "A1-6", status: "available", manual_override: null, updatedAtSec: now - 480, layout: { x: 332, y: 234, table_id: "A1", angle: 180 } },
-
-    // 中央白色長桌 A2（上下各 2 席）
-    S07: { id: "S07", label: "A2-1", status: "available", manual_override: null, updatedAtSec: now - 230, layout: { x: 210, y: 290, table_id: "A2", angle: 0 } },
-    S08: { id: "S08", label: "A2-2", status: "available", manual_override: null, updatedAtSec: now - 230, layout: { x: 306, y: 290, table_id: "A2", angle: 0 } },
-    S09: { id: "S09", label: "A2-3", status: "occupied", manual_override: null, updatedAtSec: now - 920, layout: { x: 210, y: 404, table_id: "A2", angle: 180 } },
-    S10: { id: "S10", label: "A2-4", status: "available", manual_override: null, updatedAtSec: now - 150, layout: { x: 306, y: 404, table_id: "A2", angle: 180 } },
-
-    // 柱邊環形插座桌 B1（對應圖 1、圖 4 綠/米色軟墊椅，附插座）
-    S11: { id: "S11", label: "B1-1", status: "available", manual_override: null, updatedAtSec: now - 75, layout: { x: 614, y: 112, table_id: "B1", angle: 0 } },
-    S12: { id: "S12", label: "B1-2", status: "occupied", manual_override: null, updatedAtSec: now - 420, layout: { x: 726, y: 224, table_id: "B1", angle: 90 } },
-    S13: { id: "S13", label: "B1-3", status: "available", manual_override: null, updatedAtSec: now - 180, layout: { x: 498, y: 224, table_id: "B1", angle: 270 } },
-
-    // 自助餐旁單排高腳吧台 C1（對應圖 3，附插座）
-    S14: { id: "S14", label: "C1-1", status: "available", manual_override: null, updatedAtSec: now - 95, layout: { x: 560, y: 440, table_id: "C1", angle: 180 } },
-    S15: { id: "S15", label: "C1-2", status: "occupied", manual_override: null, updatedAtSec: now - 310, layout: { x: 644, y: 440, table_id: "C1", angle: 180 } },
-    S16: { id: "S16", label: "C1-3", status: "available", manual_override: null, updatedAtSec: now - 60, layout: { x: 728, y: 440, table_id: "C1", angle: 180 } },
-  };
-}
-
 function formatShortLabel(seatId, seat) {
-  if (seat.label) return seat.label;
-  if (seatId.startsWith("live_")) {
-    const parts = seatId.split("_");
-    return parts[parts.length - 1] || seatId;
-  }
-  return seatId;
+  return seat.label || seatId;
 }
 
-/** [新增功能 #4A] 相容舊版 facing 與新版 0~359 度 angle */
 function resolveChairAngle(layout) {
   if (typeof layout.angle === "number" && Number.isFinite(layout.angle)) {
     return ((Math.round(layout.angle) % 360) + 360) % 360;
   }
-  if (layout.facing === "right") return 90;
-  if (layout.facing === "bottom") return 180;
-  if (layout.facing === "left") return 270;
   return 0;
+}
+
+function getChairSizeForCount(count) {
+  if (count >= 29) return { w: 32, h: 28, cls: "micro" };
+  if (count >= 17) return { w: 40, h: 36, cls: "compact" };
+  return { w: CHAIR_W, h: CHAIR_H, cls: "" };
 }
 
 function getEffectiveLayout(seatId, seat, index) {
@@ -213,36 +138,13 @@ function getEffectiveLayout(seatId, seat, index) {
       angle: resolveChairAngle(seat.layout),
     };
   }
-  // [新增功能 #4B] 若已設定 Homography 矩陣，優先用透視轉換消除斜拍偏差
-  if (seat.box && typeof seat.box.x1 === "number" && typeof seat.box.x2 === "number") {
-    const cx = (seat.box.x1 + seat.box.x2) / 2;
-    const cy = (seat.box.y1 + seat.box.y2) / 2;
-    let mappedX;
-    let mappedY;
-    if (state.homography && Array.isArray(state.homography.matrix)) {
-      const pt = applyHomography(state.homography.matrix, cx, cy);
-      if (pt) {
-        mappedX = pt.x - CHAIR_W / 2;
-        mappedY = pt.y - CHAIR_H / 2;
-      }
-    }
-    if (mappedX === undefined || mappedY === undefined) {
-      mappedX = 110 + (cx / CAM_W) * (STAGE_W - 220) - CHAIR_W / 2;
-      mappedY = 120 + (cy / CAM_H) * (STAGE_H - 250) - CHAIR_H / 2;
-    }
-    return {
-      x: Math.max(36, Math.min(STAGE_W - CHAIR_W - 36, Math.round(mappedX / GRID_STEP) * GRID_STEP)),
-      y: Math.max(100, Math.min(STAGE_H - CHAIR_H - 64, Math.round(mappedY / GRID_STEP) * GRID_STEP)),
-      table_id: "",
-      angle: 0,
-    };
-  }
+  // 保底格狀排列（若外部程式寫入尚未帶 layout 的座位）
   const col = index % 6;
   const row = Math.floor(index / 6);
   return {
-    x: 120 + col * 110,
-    y: 120 + row * 110,
-    table_id: `10${Math.floor(index / 4) + 1}`,
+    x: 160 + col * 96,
+    y: 130 + row * 96,
+    table_id: "",
     angle: row % 2 === 0 ? 0 : 180,
   };
 }
@@ -278,8 +180,7 @@ function formatDuration(updatedAtSec) {
   return `${mins} 分 ${String(secs).padStart(2, "0")} 秒`;
 }
 
-/** [符合 SPEC.md Section 5.3] 以 2D 俯視歐氏距離（<= 120px）做連通分群，篩選 2 人 / 4 人相鄰空位 */
-function computeMatchingSeatIds(seatEntries) {
+function computeMatchingSeatIds(seatEntries, chairDim) {
   if (state.filter === "all") {
     return new Set(seatEntries.map(([id]) => id));
   }
@@ -289,8 +190,8 @@ function computeMatchingSeatIds(seatEntries) {
     const layout = getEffectiveLayout(id, seat, idx);
     availableNodes.push({
       id,
-      cx: layout.x + CHAIR_W / 2,
-      cy: layout.y + CHAIR_H / 2,
+      cx: layout.x + chairDim.w / 2,
+      cy: layout.y + chairDim.h / 2,
     });
   });
 
@@ -298,9 +199,8 @@ function computeMatchingSeatIds(seatEntries) {
     return new Set(availableNodes.map((n) => n.id));
   }
 
-  // 篩選「有插座空位」：判斷空椅中心是否在任一張附插座桌子外擴 56px 範圍內
   if (state.filter === "outlet") {
-    const activeTables = state.isEditingLayout ? state.draftTables : state.customTables;
+    const activeTables = state.isEditingLayout ? state.draftTables : state.tables;
     const outletTables = (activeTables || []).filter((t) => Boolean(t.has_outlet));
     const matchedOutlet = new Set();
     availableNodes.forEach((n) => {
@@ -349,102 +249,43 @@ function computeMatchingSeatIds(seatEntries) {
   return matched;
 }
 
-/** [新增功能 #4A] 渲染桌子層：支援獨立自訂圓桌 / 長桌 / 吧台，無自訂桌時自動依桌號推算木桌 */
-function renderWoodTables(seatEntries) {
+function renderWoodTables() {
   els.tablesLayer.innerHTML = "";
-  const activeTables = state.isEditingLayout ? state.draftTables : state.customTables;
+  const activeTables = state.isEditingLayout ? state.draftTables : state.tables;
+  if (!activeTables || activeTables.length === 0) return;
 
-  if (activeTables && activeTables.length > 0) {
-    activeTables.forEach((tbl) => {
-      const el = document.createElement("div");
-      el.className = `wood-table shape-${tbl.shape || "rect"}`;
-      if (state.isEditingLayout) {
-        el.classList.add("editable");
-        if (state.selectedTableId === tbl.id) el.classList.add("selected");
-      }
-      el.style.left = `${tbl.x}px`;
-      el.style.top = `${tbl.y}px`;
-      el.style.width = `${tbl.w}px`;
-      el.style.height = `${tbl.h}px`;
-      el.style.transform = `rotate(${tbl.angle || 0}deg)`;
-
-      const num = document.createElement("span");
-      num.className = "wood-table-num";
-      num.style.transform = `rotate(${-(tbl.angle || 0)}deg)`;
-      num.textContent = tbl.label || tbl.id;
-      el.appendChild(num);
-
-      if (tbl.has_outlet) {
-        const outletTag = document.createElement("span");
-        outletTag.className = "outlet-tag";
-        outletTag.style.transform = `rotate(${-(tbl.angle || 0)}deg)`;
-        outletTag.textContent = "插座";
-        el.appendChild(outletTag);
-      }
-
-      if (state.isEditingLayout) {
-        attachTableDragHandler(el, tbl);
-      }
-      els.tablesLayer.appendChild(el);
-    });
-    return;
-  }
-
-  // 相容模式：尚未建立獨立桌子時，依同桌椅子自動推算中間木桌
-  const groups = new Map();
-  seatEntries.forEach(([seatId, seat], index) => {
-    const layout = getEffectiveLayout(seatId, seat, index);
-    if (!layout.table_id) return;
-    if (!groups.has(layout.table_id)) groups.set(layout.table_id, []);
-    groups.get(layout.table_id).push(layout);
-  });
-
-  for (const [tableId, layouts] of groups.entries()) {
-    const xs = layouts.map((l) => l.x);
-    const ys = layouts.map((l) => l.y);
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    const minY = Math.min(...ys);
-    const maxY = Math.max(...ys);
-
-    const verticalGap = maxY - (minY + CHAIR_H);
-    const horizontalGap = maxX - (minX + CHAIR_W);
-
-    let tx;
-    let ty;
-    let tw;
-    let th;
-    if (verticalGap >= 24) {
-      tx = minX - 10;
-      tw = maxX + CHAIR_W - minX + 20;
-      ty = minY + CHAIR_H + 5;
-      th = Math.max(36, verticalGap - 10);
-    } else if (horizontalGap >= 24) {
-      tx = minX + CHAIR_W + 5;
-      tw = Math.max(40, horizontalGap - 10);
-      ty = minY - 10;
-      th = maxY + CHAIR_H - minY + 20;
-    } else {
-      tx = minX - 8;
-      tw = maxX + CHAIR_W - minX + 16;
-      ty = maxY + CHAIR_H + 6;
-      th = 40;
+  activeTables.forEach((tbl) => {
+    const el = document.createElement("div");
+    el.className = `wood-table shape-${tbl.shape || "rect"}`;
+    if (state.isEditingLayout) {
+      el.classList.add("editable");
+      if (state.selectedTableId === tbl.id) el.classList.add("selected");
     }
-
-    const tableEl = document.createElement("div");
-    tableEl.className = "wood-table";
-    tableEl.style.left = `${tx}px`;
-    tableEl.style.top = `${ty}px`;
-    tableEl.style.width = `${tw}px`;
-    tableEl.style.height = `${th}px`;
+    el.style.left = `${Math.round(tbl.x)}px`;
+    el.style.top = `${Math.round(tbl.y)}px`;
+    el.style.width = `${Math.round(tbl.w)}px`;
+    el.style.height = `${Math.round(tbl.h)}px`;
+    el.style.transform = `rotate(${tbl.angle || 0}deg)`;
 
     const num = document.createElement("span");
     num.className = "wood-table-num";
-    num.textContent = tableId;
-    tableEl.appendChild(num);
+    num.style.transform = `rotate(${-(tbl.angle || 0)}deg)`;
+    num.textContent = tbl.label || tbl.id;
+    el.appendChild(num);
 
-    els.tablesLayer.appendChild(tableEl);
-  }
+    if (tbl.has_outlet) {
+      const outletTag = document.createElement("span");
+      outletTag.className = "outlet-tag";
+      outletTag.style.transform = `rotate(${-(tbl.angle || 0)}deg)`;
+      outletTag.textContent = "插座";
+      el.appendChild(outletTag);
+    }
+
+    if (state.isEditingLayout) {
+      attachTableDragHandler(el, tbl);
+    }
+    els.tablesLayer.appendChild(el);
+  });
 }
 
 function attachTableDragHandler(el, tbl) {
@@ -484,13 +325,12 @@ function attachTableDragHandler(el, tbl) {
   });
 }
 
-/** [新增功能 #5] 依據主文件 camera_status 與 last_heartbeat 判斷即時在線或離線逾時 */
 function renderConnectionStatus() {
   els.venueName.textContent = VENUE_NAME.replace("（UI 隔離開發）", "");
 
   if (!state.isFirebaseLive) {
     els.connectionDot.className = "conn-dot demo";
-    els.connectionText.textContent = "離線模擬模式（未填入 Firebase 設定）";
+    els.connectionText.textContent = "未設定 Firebase 連線";
     els.offlineBanner.style.display = "none";
     els.floorplanStage.classList.remove("offline-dim");
     return;
@@ -510,7 +350,6 @@ function renderConnectionStatus() {
   const hbAge = hasHeartbeat ? nowSec - hbSec : 0;
   const isStale = hasHeartbeat && hbAge > HEARTBEAT_TIMEOUT_SECONDS;
   const isExplicitOffline = state.meta.camera_status === "offline";
-  const homoTag = state.homography ? "｜已套用透視校正" : "";
 
   if (isExplicitOffline || isStale) {
     els.connectionDot.className = "conn-dot offline";
@@ -526,191 +365,14 @@ function renderConnectionStatus() {
   els.floorplanStage.classList.remove("offline-dim");
   els.connectionDot.className = "conn-dot online";
   els.connectionText.textContent = hasHeartbeat
-    ? `心跳正常｜restaurants/${state.restaurantId}${homoTag}`
-    : `Firestore 即時同步｜restaurants/${state.restaurantId}${homoTag}`;
-}
-
-function getChairSizeForCount(count) {
-  if (count >= 29) return { w: 32, h: 28, cls: "micro" };
-  if (count >= 17) return { w: 40, h: 36, cls: "compact" };
-  return { w: CHAIR_W, h: CHAIR_H, cls: "" };
-}
-
-/** 輕量防重疊排斥演算法：針對自動映射的 live_ 座位輕微推開重疊方塊，保留相對方位且確保互不遮擋 */
-function resolveLiveOverlaps(items, w, h, gap = 4) {
-  const minDx = w + gap;
-  const minDy = h + gap;
-  for (let iter = 0; iter < 16; iter += 1) {
-    let moved = false;
-    for (let i = 0; i < items.length; i += 1) {
-      for (let j = i + 1; j < items.length; j += 1) {
-        const a = items[i];
-        const b = items[j];
-        if (!a.autoPlaced && !b.autoPlaced) continue;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const overlapX = minDx - Math.abs(dx);
-        const overlapY = minDy - Math.abs(dy);
-        if (overlapX > 0 && overlapY > 0) {
-          moved = true;
-          if (overlapX < overlapY) {
-            const push = (dx >= 0 ? 1 : -1) * (overlapX / 2 + 0.5);
-            if (a.autoPlaced) a.x -= push;
-            if (b.autoPlaced) b.x += push;
-          } else {
-            const push = (dy >= 0 ? 1 : -1) * (overlapY / 2 + 0.5);
-            if (a.autoPlaced) a.y -= push;
-            if (b.autoPlaced) b.y += push;
-          }
-          a.x = Math.max(34, Math.min(STAGE_W - w - 34, a.x));
-          a.y = Math.max(98, Math.min(STAGE_H - h - 56, a.y));
-          b.x = Math.max(34, Math.min(STAGE_W - w - 34, b.x));
-          b.y = Math.max(98, Math.min(STAGE_H - h - 56, b.y));
-        }
-      }
-    }
-    if (!moved) break;
-  }
-}
-
-/** [個人擴充 #9] Seatify 桌為錨點自動環繞排版：依歐氏距離將椅子歸屬最近桌子，並整齊排於桌上下兩側 */
-function buildTableAnchoredPlan(seatEntries, chairDim) {
-  const mapPoint = (cx, cy) => {
-    if (state.homography && Array.isArray(state.homography.matrix)) {
-      const pt = applyHomography(state.homography.matrix, cx, cy);
-      if (pt) return { x: pt.x, y: pt.y };
-    }
-    return {
-      x: 150 + (cx / CAM_W) * (STAGE_W - 300),
-      y: 145 + (cy / CAM_H) * (STAGE_H - 270),
-    };
-  };
-
-  const tables = state.autoTables.map((t, idx) => {
-    const cx = (t.box.x1 + t.box.x2) / 2;
-    const cy = (t.box.y1 + t.box.y2) / 2;
-    const p = mapPoint(cx, cy);
-    return {
-      id: t.id || `T${idx + 1}`,
-      label: t.id || `T${idx + 1}`,
-      shape: "rect",
-      camCx: cx,
-      camCy: cy,
-      cx: p.x,
-      cy: p.y,
-      w: 140,
-      h: 44,
-      angle: 0,
-      seats: [],
-    };
-  });
-
-  const unassigned = [];
-  seatEntries.forEach(([seatId, seat], index) => {
-    const hasManualLayout =
-      seat.layout && typeof seat.layout.x === "number" && typeof seat.layout.y === "number";
-    if (hasManualLayout || !seat.box) {
-      const l = getEffectiveLayout(seatId, seat, index);
-      unassigned.push({ seatId, seat, layout: l, x: l.x, y: l.y, angle: resolveChairAngle(l), autoPlaced: false });
-      return;
-    }
-    const scx = (seat.box.x1 + seat.box.x2) / 2;
-    const scy = (seat.box.y1 + seat.box.y2) / 2;
-    let bestT = tables[0];
-    let bestDist = Infinity;
-    tables.forEach((tbl) => {
-      const d = Math.hypot(scx - tbl.camCx, scy - tbl.camCy);
-      if (d < bestDist) {
-        bestDist = d;
-        bestT = tbl;
-      }
-    });
-    bestT.seats.push({ seatId, seat, scx, scy });
-  });
-
-  // 依每張椅子相對於桌子的真實前後側（scy vs camCy）分排並決定木桌寬度
-  const gapX = 6;
-  tables.forEach((tbl) => {
-    tbl.topSeats = tbl.seats.filter((s) => s.scy < tbl.camCy).sort((a, b) => a.scx - b.scx);
-    tbl.botSeats = tbl.seats.filter((s) => s.scy >= tbl.camCy).sort((a, b) => a.scx - b.scx);
-    const cols = Math.max(2, tbl.topSeats.length, tbl.botSeats.length);
-    tbl.w = Math.min(280, Math.max(110, cols * (chairDim.w + gapX) + 12));
-    tbl.h = 42;
-    tbl.x = Math.max(150, Math.min(STAGE_W - tbl.w - 40, tbl.cx - tbl.w / 2));
-    tbl.y = Math.max(105 + chairDim.h, Math.min(STAGE_H - tbl.h - chairDim.h - 68, tbl.cy - tbl.h / 2));
-  });
-
-  // 拉開桌子間距，為上下排椅子保留乾淨走道空間
-  const padX = 24;
-  const padY = chairDim.h * 2 + 26;
-  for (let iter = 0; iter < 24; iter += 1) {
-    let moved = false;
-    for (let i = 0; i < tables.length; i += 1) {
-      for (let j = i + 1; j < tables.length; j += 1) {
-        const a = tables[i];
-        const b = tables[j];
-        const acx = a.x + a.w / 2;
-        const acy = a.y + a.h / 2;
-        const bcx = b.x + b.w / 2;
-        const bcy = b.y + b.h / 2;
-        const ox = (a.w + b.w) / 2 + padX - Math.abs(bcx - acx);
-        const oy = (a.h + b.h) / 2 + padY - Math.abs(bcy - acy);
-        if (ox > 0 && oy > 0) {
-          moved = true;
-          if (ox < oy) {
-            const push = (bcx >= acx ? 1 : -1) * (ox / 2 + 0.5);
-            a.x -= push;
-            b.x += push;
-          } else {
-            const push = (bcy >= acy ? 1 : -1) * (oy / 2 + 0.5);
-            a.y -= push;
-            b.y += push;
-          }
-          a.x = Math.max(145, Math.min(STAGE_W - a.w - 36, a.x));
-          a.y = Math.max(105 + chairDim.h, Math.min(STAGE_H - a.h - chairDim.h - 64, a.y));
-          b.x = Math.max(145, Math.min(STAGE_W - b.w - 36, b.x));
-          b.y = Math.max(105 + chairDim.h, Math.min(STAGE_H - b.h - chairDim.h - 64, b.y));
-        }
-      }
-    }
-    if (!moved) break;
-  }
-
-  // 將每桌的椅子依真實前後側整齊排列於桌子上側（0°）與下側（180°）
-  const positioned = [...unassigned];
-  tables.forEach((tbl) => {
-    const topSeats = tbl.topSeats || [];
-    const botSeats = tbl.botSeats || [];
-
-    const placeRow = (rowSeats, y, angle) => {
-      if (!rowSeats.length) return;
-      const totalW = rowSeats.length * chairDim.w + (rowSeats.length - 1) * gapX;
-      const startX = tbl.x + (tbl.w - totalW) / 2;
-      rowSeats.forEach((item, idx) => {
-        const x = startX + idx * (chairDim.w + gapX);
-        positioned.push({
-          seatId: item.seatId,
-          seat: item.seat,
-          layout: { x, y, table_id: tbl.id, angle },
-          x,
-          y,
-          angle,
-          autoPlaced: false,
-        });
-      });
-    };
-
-    placeRow(topSeats, tbl.y - chairDim.h - 5, 0);
-    placeRow(botSeats, tbl.y + tbl.h + 5, 180);
-  });
-
-  return { tables, positioned };
+    ? `心跳正常｜restaurants/${state.restaurantId}`
+    : `Firestore 即時同步｜restaurants/${state.restaurantId}`;
 }
 
 function renderFloorplan() {
   const seatEntries = Object.entries(state.seats).sort(([a], [b]) => a.localeCompare(b));
-  const matchedIds = computeMatchingSeatIds(seatEntries);
   const chairDim = getChairSizeForCount(seatEntries.length);
+  const matchedIds = computeMatchingSeatIds(seatEntries, chairDim);
 
   let available = 0;
   let occupied = 0;
@@ -724,69 +386,21 @@ function renderFloorplan() {
   els.occupiedCount.textContent = String(occupied);
   els.totalCount.textContent = String(seatEntries.length);
 
-  let positioned;
-  const useTableAnchored =
-    !state.isEditingLayout &&
-    state.customTables.length === 0 &&
-    state.autoTables.length > 0 &&
-    seatEntries.length > 0;
-
-  if (useTableAnchored) {
-    // [個人擴充 #9] Seatify 桌為錨點自動環繞排版（徹底消除散亂重疊）
-    const plan = buildTableAnchoredPlan(seatEntries, chairDim);
-    els.tablesLayer.innerHTML = "";
-    plan.tables.forEach((tbl) => {
-      const el = document.createElement("div");
-      el.className = "wood-table shape-rect";
-      el.style.left = `${Math.round(tbl.x)}px`;
-      el.style.top = `${Math.round(tbl.y)}px`;
-      el.style.width = `${Math.round(tbl.w)}px`;
-      el.style.height = `${Math.round(tbl.h)}px`;
-      const num = document.createElement("span");
-      num.className = "wood-table-num";
-      num.textContent = tbl.label;
-      el.appendChild(num);
-      els.tablesLayer.appendChild(el);
-    });
-    positioned = plan.positioned;
-  } else {
-    renderWoodTables(seatEntries);
-
-    // 先計算所有座位座標，再對自動映射的 live_ 座位執行防重疊推開
-    positioned = seatEntries.map(([seatId, seat], index) => {
-      const layout = getEffectiveLayout(seatId, seat, index);
-      const autoPlaced =
-        !state.isEditingLayout &&
-        !(seat.layout && typeof seat.layout.x === "number" && typeof seat.layout.y === "number");
-      return {
-        seatId,
-        seat,
-        layout,
-        x: layout.x,
-        y: layout.y,
-        angle: resolveChairAngle(layout),
-        autoPlaced,
-      };
-    });
-
-    if (positioned.some((p) => p.autoPlaced)) {
-      resolveLiveOverlaps(positioned, chairDim.w, chairDim.h, 4);
-    }
-  }
+  renderWoodTables();
 
   els.seatsLayer.innerHTML = "";
-  positioned.forEach(({ seatId, seat, layout, x, y, angle }) => {
+  seatEntries.forEach(([seatId, seat], index) => {
+    const layout = getEffectiveLayout(seatId, seat, index);
     const effectiveStatus = getEffectiveStatus(seat);
     const isLocked = seat.manual_override === "available" || seat.manual_override === "occupied";
-    const resolvedAngle = typeof angle === "number" ? angle : resolveChairAngle(layout);
+    const resolvedAngle = resolveChairAngle(layout);
 
     const node = document.createElement("div");
     node.className = `chair-node status-${effectiveStatus}${chairDim.cls ? ` ${chairDim.cls}` : ""}`;
     if (!matchedIds.has(seatId)) node.classList.add("dimmed");
     if (state.selectedSeatId === seatId) node.classList.add("selected");
-    node.style.left = `${Math.round(x)}px`;
-    node.style.top = `${Math.round(y)}px`;
-    // [新增功能 #4A] 支援 360 度任意角度旋轉
+    node.style.left = `${Math.round(layout.x)}px`;
+    node.style.top = `${Math.round(layout.y)}px`;
     node.style.transform = `rotate(${resolvedAngle}deg)`;
     node.dataset.seatId = seatId;
 
@@ -796,7 +410,6 @@ function renderFloorplan() {
 
     const inner = document.createElement("div");
     inner.className = "chair-inner";
-    // 反向旋轉文字，確保任何角度下座號皆水平好讀
     inner.style.transform = `rotate(${-resolvedAngle}deg)`;
 
     const labelEl = document.createElement("span");
@@ -821,7 +434,7 @@ function renderFloorplan() {
     }
 
     if (state.isEditingLayout) {
-      attachDragHandler(node, seatId, { ...layout, angle: resolvedAngle });
+      attachDragHandler(node, seatId, { ...layout, angle: resolvedAngle }, chairDim);
     } else {
       node.addEventListener("click", () => {
         state.selectedSeatId = seatId;
@@ -837,7 +450,7 @@ function renderFloorplan() {
   renderTableInspector();
 }
 
-function attachDragHandler(node, seatId, initialLayout) {
+function attachDragHandler(node, seatId, initialLayout, chairDim) {
   node.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     node.setPointerCapture(e.pointerId);
@@ -851,8 +464,8 @@ function attachDragHandler(node, seatId, initialLayout) {
     const onMove = (moveEvent) => {
       const rawX = origX + (moveEvent.clientX - startX);
       const rawY = origY + (moveEvent.clientY - startY);
-      const snappedX = Math.max(36, Math.min(STAGE_W - CHAIR_W - 36, Math.round(rawX / GRID_STEP) * GRID_STEP));
-      const snappedY = Math.max(100, Math.min(STAGE_H - CHAIR_H - 64, Math.round(rawY / GRID_STEP) * GRID_STEP));
+      const snappedX = Math.max(36, Math.min(STAGE_W - chairDim.w - 36, Math.round(rawX / GRID_STEP) * GRID_STEP));
+      const snappedY = Math.max(100, Math.min(STAGE_H - chairDim.h - 64, Math.round(rawY / GRID_STEP) * GRID_STEP));
       state.draftLayout[seatId] = { ...initialLayout, x: snappedX, y: snappedY };
       node.style.left = `${snappedX}px`;
       node.style.top = `${snappedY}px`;
@@ -940,34 +553,21 @@ function renderTableInspector() {
 }
 
 async function writeSeatUpdate(seatId, partial) {
-  if (state.isFirebaseLive && state.db) {
-    const seatDoc = doc(state.db, "restaurants", state.restaurantId, "seats", seatId);
-    await setDoc(seatDoc, partial, { merge: true });
-    return;
-  }
-  state.seats[seatId] = { ...state.seats[seatId], ...partial, updatedAtSec: Math.floor(Date.now() / 1000) };
-  renderFloorplan();
+  if (!state.isFirebaseLive || !state.db) return;
+  const seatDoc = doc(state.db, "restaurants", state.restaurantId, "seats", seatId);
+  await setDoc(seatDoc, partial, { merge: true });
 }
 
 async function saveDraftLayout() {
   if (state.isFirebaseLive && state.db) {
     const batch = writeBatch(state.db);
-    // [符合 SPEC.md Section 6.2] 跳過暫時性 live_ 座位，僅持久化場地級桌子底圖與固定座位排版
     for (const [seatId, layout] of Object.entries(state.draftLayout)) {
-      if (seatId.startsWith("live_")) continue;
       const seatDoc = doc(state.db, "restaurants", state.restaurantId, "seats", seatId);
       batch.set(seatDoc, { layout }, { merge: true });
     }
     const restDoc = doc(state.db, "restaurants", state.restaurantId);
     batch.set(restDoc, { tables: state.draftTables }, { merge: true });
     await batch.commit();
-  } else {
-    for (const [seatId, layout] of Object.entries(state.draftLayout)) {
-      if (!seatId.startsWith("live_") && state.seats[seatId]) {
-        state.seats[seatId].layout = layout;
-      }
-    }
-    state.customTables = JSON.parse(JSON.stringify(state.draftTables));
   }
   state.isEditingLayout = false;
   state.selectedTableId = null;
@@ -978,7 +578,7 @@ async function saveDraftLayout() {
 }
 
 function canAccessAdmin() {
-  if (!state.isFirebaseLive) return true;
+  if (!state.isFirebaseLive) return false;
   if (!state.authUser) return false;
   if (!Array.isArray(ADMIN_EMAILS) || ADMIN_EMAILS.length === 0) return true;
   const email = (state.authUser.email || "").toLowerCase();
@@ -995,7 +595,6 @@ function syncAdminUi() {
     state.draftTables = [];
   }
 
-  // [符合 SPEC.md Section 3] 未登入或非團隊白名單隱藏環境切換與管理員分頁
   els.envSelect.style.display = authed ? "inline-block" : "none";
   els.modeTabs.style.display = authed ? "grid" : "none";
   if (state.isFirebaseLive) {
@@ -1022,11 +621,8 @@ function syncAdminUi() {
   els.btnToggleEdit.textContent = state.isEditingLayout ? "取消編輯排版" : "編輯平面圖排版";
   els.shapeTools.style.display = state.isEditingLayout ? "grid" : "none";
   els.btnSaveLayout.style.display = state.isEditingLayout ? "block" : "none";
-  els.btnSeedFirestore.style.display =
-    state.isFirebaseLive && isAdmin && state.restaurantId !== "test" ? "block" : "none";
   els.btnClearFirestore.style.display =
     state.isFirebaseLive && isAdmin && state.restaurantId !== "test" ? "block" : "none";
-  els.btnSimToggle.style.display = !state.isFirebaseLive && isAdmin ? "block" : "none";
 }
 
 function subscribeFirestore(restaurantId) {
@@ -1046,9 +642,7 @@ function subscribeFirestore(restaurantId) {
   state.draftLayout = {};
   state.draftTables = [];
   state.meta = { camera_status: null, last_heartbeat_sec: null };
-  state.customTables = [];
-  state.autoTables = [];
-  state.homography = null;
+  state.tables = [];
   syncAdminUi();
 
   if (!state.isFirebaseLive || !state.db) {
@@ -1057,7 +651,6 @@ function subscribeFirestore(restaurantId) {
     return;
   }
 
-  // [新增功能 #5 + #4A + #4B] 監聽主文件：心跳、自訂不規則桌子與 Homography 校正矩陣
   const restDoc = doc(state.db, "restaurants", restaurantId);
   state.unsubscribeMeta = onSnapshot(
     restDoc,
@@ -1070,9 +663,7 @@ function subscribeFirestore(restaurantId) {
             ? data.last_heartbeat.seconds
             : null,
       };
-      state.customTables = Array.isArray(data.tables) ? data.tables : [];
-      state.autoTables = Array.isArray(data.auto_tables) ? data.auto_tables : [];
-      state.homography = data.homography || null;
+      state.tables = Array.isArray(data.tables) ? data.tables : [];
       renderConnectionStatus();
       renderFloorplan();
     },
@@ -1104,74 +695,6 @@ function subscribeFirestore(restaurantId) {
   );
 }
 
-/* ========== [新增功能 #4B] Homography 四點校正互動 ========== */
-function drawCalibCanvas() {
-  const ctx = els.calibCanvas.getContext("2d");
-  ctx.clearRect(0, 0, CAM_W, CAM_H);
-
-  // 淡色輔助格線
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
-  ctx.lineWidth = 1;
-  for (let x = 80; x < CAM_W; x += 80) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, CAM_H);
-    ctx.stroke();
-  }
-  for (let y = 80; y < CAM_H; y += 80) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(CAM_W, y);
-    ctx.stroke();
-  }
-
-  const pts = state.calibPoints;
-  if (pts.length >= 2) {
-    ctx.strokeStyle = "#f59e0b";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i += 1) {
-      ctx.lineTo(pts[i][0], pts[i][1]);
-    }
-    if (pts.length === 4) ctx.closePath();
-    ctx.stroke();
-  }
-
-  const labels = ["1 左上", "2 右上", "3 右下", "4 左下"];
-  pts.forEach(([x, y], idx) => {
-    ctx.fillStyle = "#10b981";
-    ctx.beginPath();
-    ctx.arc(x, y, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 12px Inter, Noto Sans TC, sans-serif";
-    ctx.fillText(labels[idx], x + 10, y - 6);
-  });
-
-  els.calibStatusText.textContent = `已點選 ${pts.length} / 4 個角點`;
-  els.btnSaveHomography.disabled = pts.length !== 4;
-}
-
-function openHomographyModal() {
-  state.calibPoints =
-    state.homography && Array.isArray(state.homography.src)
-      ? state.homography.src.map((p) => [p[0], p[1]])
-      : [];
-  els.calibBgImg.src = `${RUNNER_API_BASE}/api/preview.mjpg?calib=${Date.now()}`;
-  els.homographyModal.style.display = "flex";
-  drawCalibCanvas();
-}
-
-function closeHomographyModal() {
-  els.homographyModal.style.display = "none";
-  els.calibBgImg.removeAttribute("src");
-}
-
 function bindEvents() {
   els.envSelect.value = state.restaurantId;
   els.envSelect.addEventListener("change", () => {
@@ -1196,7 +719,6 @@ function bindEvents() {
     pollRunnerStatus();
   });
 
-  // [符合 SPEC.md Section 3] Firebase Auth Google 帳號登入 / 登出事件
   els.btnGoogleLogin.addEventListener("click", async () => {
     if (!state.auth) return;
     els.btnGoogleLogin.disabled = true;
@@ -1266,7 +788,6 @@ function bindEvents() {
     });
   });
 
-  // [新增功能 #4A] 新增不規則桌子（圓桌 / 長桌 / 吧台）
   document.querySelectorAll("[data-add-table]").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (!state.isEditingLayout) return;
@@ -1277,7 +798,7 @@ function bindEvents() {
           ? { w: 100, h: 100, label: `圓桌 ${idx}` }
           : shape === "bar"
             ? { w: 220, h: 42, label: `吧台 ${idx}` }
-            : { w: 150, h: 64, label: `10${idx}` };
+            : { w: 150, h: 64, label: `T${idx}` };
       const tbl = {
         id: `tbl_${Date.now()}_${idx}`,
         shape,
@@ -1287,6 +808,7 @@ function bindEvents() {
         h: preset.h,
         angle: 0,
         label: preset.label,
+        has_outlet: false,
       };
       state.draftTables.push(tbl);
       state.selectedTableId = tbl.id;
@@ -1332,7 +854,7 @@ function bindEvents() {
       Object.entries(state.seats).forEach(([id, seat], idx) => {
         state.draftLayout[id] = { ...getEffectiveLayout(id, seat, idx) };
       });
-      state.draftTables = JSON.parse(JSON.stringify(state.customTables || []));
+      state.draftTables = JSON.parse(JSON.stringify(state.tables || []));
     } else {
       state.selectedTableId = null;
       state.draftLayout = {};
@@ -1343,79 +865,6 @@ function bindEvents() {
   });
 
   els.btnSaveLayout.addEventListener("click", saveDraftLayout);
-
-  // [新增功能 #4B] Homography 校正事件
-  els.btnOpenHomography.addEventListener("click", openHomographyModal);
-  els.btnCloseHomography.addEventListener("click", closeHomographyModal);
-
-  els.calibCanvas.addEventListener("click", (e) => {
-    if (state.calibPoints.length >= 4) return;
-    const rect = els.calibCanvas.getBoundingClientRect();
-    const x = Math.round(((e.clientX - rect.left) / rect.width) * CAM_W);
-    const y = Math.round(((e.clientY - rect.top) / rect.height) * CAM_H);
-    state.calibPoints.push([x, y]);
-    drawCalibCanvas();
-  });
-
-  els.btnResetCalibPts.addEventListener("click", () => {
-    state.calibPoints = [];
-    drawCalibCanvas();
-  });
-
-  els.btnClearHomography.addEventListener("click", async () => {
-    state.homography = null;
-    state.calibPoints = [];
-    if (state.isFirebaseLive && state.db) {
-      await setDoc(doc(state.db, "restaurants", state.restaurantId), { homography: null }, { merge: true });
-    }
-    drawCalibCanvas();
-    renderConnectionStatus();
-    renderFloorplan();
-  });
-
-  els.btnSaveHomography.addEventListener("click", async () => {
-    if (state.calibPoints.length !== 4) return;
-    const matrix = computeHomography(state.calibPoints, FLOORPLAN_DST_QUAD);
-    if (!matrix) {
-      window.alert("四個角點不可共線或重疊，請重新點選四個不同角落。");
-      return;
-    }
-    const payload = { src: state.calibPoints, matrix };
-    state.homography = payload;
-    if (state.isFirebaseLive && state.db) {
-      await setDoc(doc(state.db, "restaurants", state.restaurantId), { homography: payload }, { merge: true });
-    }
-    closeHomographyModal();
-    renderConnectionStatus();
-    renderFloorplan();
-  });
-
-  els.btnSeedFirestore.addEventListener("click", async () => {
-    if (!state.isFirebaseLive || !state.db || state.restaurantId === "test") return;
-    const demoSeats = createDemoSeats();
-    const demoTables = createCafeteriaTables();
-    const batch = writeBatch(state.db);
-    batch.set(
-      doc(state.db, "restaurants", state.restaurantId),
-      { tables: demoTables },
-      { merge: true }
-    );
-    for (const [seatId, seat] of Object.entries(demoSeats)) {
-      const seatDoc = doc(state.db, "restaurants", state.restaurantId, "seats", seatId);
-      batch.set(
-        seatDoc,
-        {
-          label: seat.label,
-          status: seat.status,
-          manual_override: seat.manual_override,
-          layout: seat.layout,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-    }
-    await batch.commit();
-  });
 
   els.btnClearFirestore.addEventListener("click", async () => {
     if (!state.isFirebaseLive || !state.db || state.restaurantId === "test") return;
@@ -1430,19 +879,6 @@ function bindEvents() {
     });
     batch.set(doc(state.db, "restaurants", state.restaurantId), { tables: [] }, { merge: true });
     await batch.commit();
-  });
-
-  els.btnSimToggle.addEventListener("click", () => {
-    const ids = Object.keys(state.seats);
-    if (!ids.length) return;
-    const now = Math.floor(Date.now() / 1000);
-    for (let i = 0; i < 2; i += 1) {
-      const id = ids[Math.floor(Math.random() * ids.length)];
-      const seat = state.seats[id];
-      seat.status = seat.status === "available" ? "occupied" : "available";
-      seat.updatedAtSec = now;
-    }
-    renderFloorplan();
   });
 
   els.btnUploadVideo.addEventListener("click", handleUploadVideo);
@@ -1508,7 +944,7 @@ function renderRunnerStatus(info, offline = false) {
     els.btnStopVideo.disabled = true;
   } else {
     els.runnerStatusText.className = "runner-status";
-    els.runnerStatusText.textContent = "本機辨識服務已就緒，可選擇 .mp4 上傳";
+    els.runnerStatusText.textContent = "本機辨識服務已就緒，可選擇空場開頭 .mp4 上傳";
     els.btnUploadVideo.disabled = false;
     els.btnStopVideo.disabled = true;
   }
@@ -1534,7 +970,7 @@ async function handleUploadVideo() {
   }
   if (
     state.restaurantId === "test" &&
-    !window.confirm("目前環境為團隊實機（test），確定要將測試影片辨識結果寫入 test 嗎？建議改切回 ui_dev。")
+    !window.confirm("目前環境為團隊實機（test），確定要寫入 test 嗎？建議改切回 ui_dev。")
   ) {
     return;
   }
@@ -1549,7 +985,7 @@ async function handleUploadVideo() {
 
   els.btnUploadVideo.disabled = true;
   els.runnerStatusText.className = "runner-status";
-  els.runnerStatusText.textContent = `上傳中：${file.name}...`;
+  els.runnerStatusText.textContent = `空場建圖並啟動辨識：${file.name}...`;
 
   try {
     const resp = await fetch(`${RUNNER_API_BASE}/api/upload?${params.toString()}`, {
@@ -1569,7 +1005,7 @@ async function handleUploadVideo() {
 
 async function handleStopVideo() {
   els.btnStopVideo.disabled = true;
-  els.runnerStatusText.textContent = "正在停止辨識並清理雲端測試座位...";
+  els.runnerStatusText.textContent = "正在停止辨識...";
   try {
     const resp = await fetch(`${RUNNER_API_BASE}/api/stop`, { method: "POST" });
     const data = await resp.json();
@@ -1596,8 +1032,6 @@ function startApp() {
 
     subscribeFirestore(state.restaurantId);
   } else {
-    state.seats = createDemoSeats();
-    state.customTables = createCafeteriaTables();
     state.isFirebaseLive = false;
     renderConnectionStatus();
     renderFloorplan();
@@ -1605,7 +1039,6 @@ function startApp() {
 
   syncAdminUi();
 
-  // 每秒更新選中座位的持續時間與 [新增功能 #5] 心跳逾時檢查
   setInterval(() => {
     renderConnectionStatus();
     if (state.selectedSeatId) renderInspector();
