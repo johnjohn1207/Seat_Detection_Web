@@ -147,7 +147,10 @@
 
       <!-- 3. 選中座位詳情與操作區（常駐顯示，不彈窗） -->
       <section class="side-section inspector-section">
-        <div class="section-label">座位資訊與操作</div>
+        <div class="venue-row" style="margin-bottom: 8px;">
+          <div class="section-label" style="margin-bottom: 0;">座位資訊與操作</div>
+          <button class="mini-btn" id="btnOpenPhotoView" type="button">實景照片對照</button>
+        </div>
 
         <div class="inspector-empty" id="inspectorEmpty">
           點選左側平面圖上的任一張椅子，即可查看狀態持續時間；管理員模式下可直接點掉或調整座號。
@@ -274,6 +277,6 @@
     </aside>
   </div>
 
-  <script type="module" src="./app.js?v=15"></script>
+  <script type="module" src="./app.js?v=16"></script>
 </body>
 </html>

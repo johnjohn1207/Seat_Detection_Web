@@ -24,6 +24,7 @@ const STAGE_H = 560;
 const RUNNER_API_BASE = "http://127.0.0.1:8001";
 const ADJACENT_RADIUS_PX = 120;
 const HEARTBEAT_TIMEOUT_SECONDS = 35;
+const syncChannel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("seat-detection-sync") : null;
 
 const els = {
   venueName: document.getElementById("venueName"),
@@ -81,6 +82,7 @@ const els = {
   authNoticeText: document.getElementById("authNoticeText"),
   btnLogout: document.getElementById("btnLogout"),
   modeTabs: document.getElementById("modeTabs"),
+  btnOpenPhotoView: document.getElementById("btnOpenPhotoView"),
 };
 
 const state = {
@@ -439,6 +441,7 @@ function renderFloorplan() {
       node.addEventListener("click", () => {
         state.selectedSeatId = seatId;
         state.selectedTableId = null;
+        if (syncChannel) syncChannel.postMessage({ type: "select", seatId });
         renderFloorplan();
       });
     }
@@ -699,7 +702,33 @@ function bindEvents() {
   els.envSelect.value = state.restaurantId;
   els.envSelect.addEventListener("change", () => {
     subscribeFirestore(els.envSelect.value);
+    if (syncChannel) syncChannel.postMessage({ type: "env", restaurantId: els.envSelect.value });
   });
+
+  if (els.btnOpenPhotoView) {
+    els.btnOpenPhotoView.addEventListener("click", () => {
+      const q = new URLSearchParams({ restaurant_id: state.restaurantId });
+      if (state.selectedSeatId) q.set("seat_id", state.selectedSeatId);
+      window.open(`./photo-view.html?${q.toString()}`, "SeatPhotoView", "width=980,height=640");
+    });
+  }
+
+  if (syncChannel) {
+    syncChannel.addEventListener("message", (ev) => {
+      const msg = ev.data || {};
+      if (msg.type === "hello") {
+        syncChannel.postMessage({
+          type: "sync",
+          restaurantId: state.restaurantId,
+          selectedSeatId: state.selectedSeatId,
+        });
+      } else if (msg.type === "select") {
+        state.selectedSeatId = msg.seatId || null;
+        state.selectedTableId = null;
+        renderFloorplan();
+      }
+    });
+  }
 
   els.btnUserMode.addEventListener("click", () => {
     state.mode = "user";
