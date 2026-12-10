@@ -35,7 +35,7 @@
 
       <div class="plan-viewport" id="planViewport">
         <div class="floorplan-board" id="floorplanStage">
-          <!-- 學生餐廳正式建築底圖（依實景照片繪製：靠窗鳥籠區、中央長桌區、木紋大柱插座區、自助餐吧台） -->
+          <!-- 單鏡頭局部監控區通用底圖（Zone A：無寫死特定場地設施，保留真實相對方位） -->
           <svg
             class="arch-layer"
             viewBox="0 0 880 560"
@@ -44,67 +44,40 @@
             aria-hidden="true"
           >
             <defs>
-              <pattern id="hatchPattern" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <line x1="0" y1="0" x2="0" y2="8" stroke="#c8c2b6" stroke-width="1.5" />
+              <pattern id="zoneGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+                <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#e7e3da" stroke-width="1" />
               </pattern>
             </defs>
 
-            <!-- 室內主地板（淺灰磨石子風格） -->
-            <rect x="24" y="24" width="832" height="512" fill="#f3f1ec" />
+            <!-- 監控區地板與淡色建築格線 -->
+            <rect x="24" y="24" width="832" height="512" fill="#f6f4ef" />
+            <rect x="24" y="64" width="832" height="432" fill="url(#zoneGrid)" />
 
-            <!-- 上方右側：自助餐取餐台區 -->
-            <rect x="460" y="24" width="396" height="66" fill="#e5e1d8" />
-            <rect x="520" y="54" width="310" height="26" fill="#7a746b" stroke="#4a4640" stroke-width="1.5" />
-            <text x="675" y="71" text-anchor="middle" class="arch-label-light">自助餐取餐台</text>
+            <!-- 頂部區域標示（鏡頭遠端） -->
+            <rect x="24" y="24" width="832" height="40" fill="#ebe7df" />
+            <line x1="24" y1="64" x2="856" y2="64" stroke="#d4cec2" stroke-width="1.5" stroke-dasharray="6 4" />
+            <text x="440" y="49" text-anchor="middle" class="arch-label">
+              局部監控區（Zone A）｜鏡頭遠端
+            </text>
 
-            <!-- 上方左側：餐飲櫃檯區 -->
-            <rect x="24" y="24" width="436" height="66" fill="#ebe7df" />
-            <rect x="110" y="56" width="260" height="24" fill="#8c4a1c" stroke="#5a2e0e" stroke-width="1.5" />
-            <text x="240" y="72" text-anchor="middle" class="arch-label-light">點餐櫃檯 / 飲料區</text>
-            <line x1="24" y1="90" x2="856" y2="90" stroke="#c9c3b8" stroke-width="1.5" stroke-dasharray="6 4" />
+            <!-- 底部攝影機視角方向（鏡頭近端） -->
+            <rect x="24" y="496" width="832" height="40" fill="#ebe7df" />
+            <line x1="24" y1="496" x2="856" y2="496" stroke="#d4cec2" stroke-width="1.5" stroke-dasharray="6 4" />
+            <polygon points="440,504 432,516 448,516" fill="#5c574f" />
+            <text x="440" y="530" text-anchor="middle" class="arch-sublabel">
+              攝影機架設方向（畫面近端）
+            </text>
 
-            <!-- 左側靠窗：兩個木條鳥籠包廂示意區 -->
-            <rect x="36" y="130" width="92" height="104" rx="44" fill="#ece7dc" stroke="#b59469" stroke-width="2" stroke-dasharray="5 3" />
-            <text x="82" y="178" text-anchor="middle" class="arch-sublabel">鳥籠包廂 1</text>
-            <text x="82" y="194" text-anchor="middle" class="arch-sublabel">(卡座)</text>
-
-            <rect x="36" y="256" width="92" height="104" rx="44" fill="#ece7dc" stroke="#b59469" stroke-width="2" stroke-dasharray="5 3" />
-            <text x="82" y="304" text-anchor="middle" class="arch-sublabel">鳥籠包廂 2</text>
-            <text x="82" y="320" text-anchor="middle" class="arch-sublabel">(卡座)</text>
-
-            <!-- 左下角：餐具回收站 -->
-            <rect x="24" y="424" width="110" height="112" fill="#e4e0d7" stroke="#2b2927" stroke-width="2" />
-            <rect x="36" y="436" width="86" height="24" fill="url(#hatchPattern)" stroke="#9e988c" stroke-width="1" />
-            <text x="79" y="492" text-anchor="middle" class="arch-label">餐具回收區</text>
-
-            <!-- 中右方：實景木紋大方柱（最佳鏡頭架設點參考） -->
-            <rect x="612" y="218" width="54" height="54" fill="#d9c6a5" stroke="#8c6d46" stroke-width="2" />
-            <text x="639" y="249" text-anchor="middle" class="arch-sublabel">木紋柱</text>
-
-            <!-- 主走道文字 -->
-            <text x="380" y="468" text-anchor="middle" class="arch-aisle">主 走 道</text>
-
-            <!-- 建築外牆（粗黑實線，底部預留入口雙開門） -->
-            <path
-              d="M 24 24 H 856 V 536 H 510 M 370 536 H 24 V 24"
+            <!-- 外框實線 -->
+            <rect
+              x="24"
+              y="24"
+              width="832"
+              height="512"
               fill="none"
               stroke="#2b2927"
-              stroke-width="6"
-              stroke-linecap="square"
+              stroke-width="4"
             />
-
-            <!-- 左側整面落地採光窗 -->
-            <line x1="24" y1="120" x2="24" y2="390" stroke="#f3f1ec" stroke-width="6" />
-            <line x1="21" y1="120" x2="21" y2="390" stroke="#2b2927" stroke-width="1.5" />
-            <line x1="27" y1="120" x2="27" y2="390" stroke="#2b2927" stroke-width="1.5" />
-
-            <!-- 底部雙開入口門與開門弧線 -->
-            <line x1="370" y1="536" x2="370" y2="472" stroke="#2b2927" stroke-width="2.5" />
-            <path d="M 370 472 A 64 64 0 0 1 434 536" fill="none" stroke="#8f897e" stroke-width="1.2" stroke-dasharray="4 3" />
-            <line x1="510" y1="536" x2="510" y2="472" stroke="#2b2927" stroke-width="2.5" />
-            <path d="M 510 472 A 64 64 0 0 0 446 536" fill="none" stroke="#8f897e" stroke-width="1.2" stroke-dasharray="4 3" />
-            <rect x="402" y="524" width="76" height="22" fill="#2b2927" />
-            <text x="440" y="539" text-anchor="middle" class="arch-door-label">入口</text>
           </svg>
 
           <!-- 動態桌子層（暖原木桌面 + 桌號） -->
