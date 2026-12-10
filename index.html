@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css?v=8" />
+  <link rel="stylesheet" href="./styles.css?v=10" />
 </head>
 <body>
   <div class="pos-shell">
@@ -29,12 +29,13 @@
           <button class="seg-btn" data-filter="available" type="button">只看空位</button>
           <button class="seg-btn" data-filter="pair" type="button">2 人以上相鄰</button>
           <button class="seg-btn" data-filter="quad" type="button">4 人以上相鄰</button>
+          <button class="seg-btn" data-filter="outlet" type="button">有插座空位</button>
         </div>
       </div>
 
       <div class="plan-viewport" id="planViewport">
         <div class="floorplan-board" id="floorplanStage">
-          <!-- 建築底圖（牆壁、窗戶、開門弧線、取餐櫃檯、工作站） -->
+          <!-- 學生餐廳正式建築底圖（依實景照片繪製：靠窗鳥籠區、中央長桌區、木紋大柱插座區、自助餐吧台） -->
           <svg
             class="arch-layer"
             viewBox="0 0 880 560"
@@ -48,25 +49,42 @@
               </pattern>
             </defs>
 
-            <!-- 室內主地板 -->
+            <!-- 室內主地板（淺灰磨石子風格） -->
             <rect x="24" y="24" width="832" height="512" fill="#f3f1ec" />
 
-            <!-- 上方：取餐區 / 講台與作業區 -->
-            <rect x="24" y="24" width="832" height="68" fill="#e6e2d9" />
-            <rect x="260" y="62" width="360" height="24" fill="#8c4a1c" stroke="#5a2e0e" stroke-width="1.5" />
-            <text x="440" y="78" text-anchor="middle" class="arch-label-light">取餐櫃檯 / 講台區</text>
-            <line x1="24" y1="92" x2="856" y2="92" stroke="#c9c3b8" stroke-width="1.5" stroke-dasharray="6 4" />
+            <!-- 上方右側：自助餐取餐台區 -->
+            <rect x="460" y="24" width="396" height="66" fill="#e5e1d8" />
+            <rect x="520" y="54" width="310" height="26" fill="#7a746b" stroke="#4a4640" stroke-width="1.5" />
+            <text x="675" y="71" text-anchor="middle" class="arch-label-light">自助餐取餐台</text>
 
-            <!-- 左側：餐具回收 / 工作站隔間 -->
-            <rect x="24" y="380" width="96" height="156" fill="#e4e0d7" stroke="#2b2927" stroke-width="2" />
-            <rect x="34" y="394" width="76" height="28" fill="url(#hatchPattern)" stroke="#9e988c" stroke-width="1" />
-            <text x="72" y="472" text-anchor="middle" class="arch-label">工作站</text>
-            <text x="72" y="489" text-anchor="middle" class="arch-sublabel">回收 / 餐具</text>
+            <!-- 上方左側：餐飲櫃檯區 -->
+            <rect x="24" y="24" width="436" height="66" fill="#ebe7df" />
+            <rect x="110" y="56" width="260" height="24" fill="#8c4a1c" stroke="#5a2e0e" stroke-width="1.5" />
+            <text x="240" y="72" text-anchor="middle" class="arch-label-light">點餐櫃檯 / 飲料區</text>
+            <line x1="24" y1="90" x2="856" y2="90" stroke="#c9c3b8" stroke-width="1.5" stroke-dasharray="6 4" />
 
-            <!-- 走道引導標示 -->
-            <text x="440" y="328" text-anchor="middle" class="arch-aisle">主 走 道</text>
+            <!-- 左側靠窗：兩個木條鳥籠包廂示意區 -->
+            <rect x="36" y="130" width="92" height="104" rx="44" fill="#ece7dc" stroke="#b59469" stroke-width="2" stroke-dasharray="5 3" />
+            <text x="82" y="178" text-anchor="middle" class="arch-sublabel">鳥籠包廂 1</text>
+            <text x="82" y="194" text-anchor="middle" class="arch-sublabel">(卡座)</text>
 
-            <!-- 建築外牆（粗黑實線，底部預留入口門開口） -->
+            <rect x="36" y="256" width="92" height="104" rx="44" fill="#ece7dc" stroke="#b59469" stroke-width="2" stroke-dasharray="5 3" />
+            <text x="82" y="304" text-anchor="middle" class="arch-sublabel">鳥籠包廂 2</text>
+            <text x="82" y="320" text-anchor="middle" class="arch-sublabel">(卡座)</text>
+
+            <!-- 左下角：餐具回收站 -->
+            <rect x="24" y="424" width="110" height="112" fill="#e4e0d7" stroke="#2b2927" stroke-width="2" />
+            <rect x="36" y="436" width="86" height="24" fill="url(#hatchPattern)" stroke="#9e988c" stroke-width="1" />
+            <text x="79" y="492" text-anchor="middle" class="arch-label">餐具回收區</text>
+
+            <!-- 中右方：實景木紋大方柱（最佳鏡頭架設點參考） -->
+            <rect x="612" y="218" width="54" height="54" fill="#d9c6a5" stroke="#8c6d46" stroke-width="2" />
+            <text x="639" y="249" text-anchor="middle" class="arch-sublabel">木紋柱</text>
+
+            <!-- 主走道文字 -->
+            <text x="380" y="468" text-anchor="middle" class="arch-aisle">主 走 道</text>
+
+            <!-- 建築外牆（粗黑實線，底部預留入口雙開門） -->
             <path
               d="M 24 24 H 856 V 536 H 510 M 370 536 H 24 V 24"
               fill="none"
@@ -75,13 +93,12 @@
               stroke-linecap="square"
             />
 
-            <!-- 左側窗戶線條（雙細線表示採光窗） -->
-            <line x1="24" y1="130" x2="24" y2="340" stroke="#f3f1ec" stroke-width="6" />
-            <line x1="21" y1="130" x2="21" y2="340" stroke="#2b2927" stroke-width="1.5" />
-            <line x1="27" y1="130" x2="27" y2="340" stroke="#2b2927" stroke-width="1.5" />
-            <text x="40" y="238" class="arch-sublabel" transform="rotate(-90 40 238)" text-anchor="middle">靠 窗 區</text>
+            <!-- 左側整面落地採光窗 -->
+            <line x1="24" y1="120" x2="24" y2="390" stroke="#f3f1ec" stroke-width="6" />
+            <line x1="21" y1="120" x2="21" y2="390" stroke="#2b2927" stroke-width="1.5" />
+            <line x1="27" y1="120" x2="27" y2="390" stroke="#2b2927" stroke-width="1.5" />
 
-            <!-- 底部雙開入口門與建築開門弧線 -->
+            <!-- 底部雙開入口門與開門弧線 -->
             <line x1="370" y1="536" x2="370" y2="472" stroke="#2b2927" stroke-width="2.5" />
             <path d="M 370 472 A 64 64 0 0 1 434 536" fill="none" stroke="#8f897e" stroke-width="1.2" stroke-dasharray="4 3" />
             <line x1="510" y1="536" x2="510" y2="472" stroke="#2b2927" stroke-width="2.5" />
@@ -222,6 +239,10 @@
               <span>旋轉（<strong id="tableAngleDisplay">0°</strong>）</span>
               <input id="inputCustomTableAngle" type="range" min="0" max="355" step="5" value="0" />
             </label>
+            <label class="outlet-check-field">
+              <input id="chkCustomTableOutlet" type="checkbox" />
+              <span>此桌附電源插座（AC / USB）</span>
+            </label>
           </div>
           <button class="pos-btn full" id="btnDeleteSelectedTable" type="button">刪除此桌子</button>
         </div>
@@ -230,11 +251,12 @@
       <!-- 4. 底部團隊登入、模式切換與排版管理（依 SPEC.md Section 3 權限隔離） -->
       <section class="side-section side-footer">
         <div class="auth-bar" id="authBar">
-          <button class="pos-btn full" id="btnOpenLogin" type="button">團隊管理登入</button>
+          <button class="pos-btn full" id="btnGoogleLogin" type="button">以 Google 帳號登入（團隊管理）</button>
           <div class="auth-signed-in" id="authSignedIn" style="display: none;">
             <span class="auth-email" id="authEmailText"></span>
             <button class="mini-btn" id="btnLogout" type="button">登出</button>
           </div>
+          <div class="login-error" id="authNoticeText" style="display: none; margin-top: 6px;"></div>
         </div>
 
         <div class="mode-tabs" id="modeTabs" role="tablist" aria-label="檢視模式" style="display: none;">
@@ -261,7 +283,7 @@
             斜拍四點透視校正（Homography）
           </button>
           <button class="pos-btn full" id="btnSeedFirestore" type="button" style="display: none;">
-            初始化 12 筆範例座位（ui_dev）
+            初始化學餐正式格局（ui_dev）
           </button>
           <button class="pos-btn full" id="btnClearFirestore" type="button" style="display: none;">
             清空所有座位（ui_dev）
@@ -315,28 +337,6 @@
     </div>
   </div>
 
-  <!-- [符合 SPEC.md Section 3] 團隊管理員登入視窗（Firebase Auth Email + 密碼） -->
-  <div class="modal-backdrop" id="loginModal" style="display: none;">
-    <div class="modal-box login-modal-box">
-      <div class="modal-head">
-        <span>團隊管理員登入</span>
-        <button class="monitor-btn" id="btnCloseLogin" type="button">關閉</button>
-      </div>
-      <form class="login-form" id="loginForm">
-        <label class="prop-field">
-          <span>團隊 Email</span>
-          <input id="inputLoginEmail" type="email" required autocomplete="username" placeholder="admin@example.com" />
-        </label>
-        <label class="prop-field">
-          <span>密碼</span>
-          <input id="inputLoginPassword" type="password" required autocomplete="current-password" />
-        </label>
-        <div class="login-error" id="loginErrorText" style="display: none;"></div>
-        <button class="pos-btn full primary" id="btnSubmitLogin" type="submit">登入管理模式</button>
-      </form>
-    </div>
-  </div>
-
-  <script type="module" src="./app.js?v=8"></script>
+  <script type="module" src="./app.js?v=10"></script>
 </body>
 </html>

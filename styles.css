@@ -272,6 +272,30 @@ body {
   z-index: 20;
 }
 
+/* 學餐附電源插座標記 */
+.outlet-tag {
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  padding: 1px 5px;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #d97706;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.outlet-check-field {
+  grid-column: span 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
 .wood-table-num {
   font-size: 15px;
   font-weight: 700;

@@ -38,21 +38,29 @@
 ## 3. 權限與安全規格（Authentication & Security Rules）
 
 ### 3.1 角色切分
-* **一般使用者（未登入）**：僅能檢視 2D 平面圖、空位統計、篩選相鄰空位與點選查看座位持續時間。介面上**完全隱藏**管理員工具、環境切換、手動覆寫與校正入口。
-* **團隊管理員（已登入）**：透過 **Firebase Authentication（Email + 密碼）** 登入（由專案管理員於 Firebase Console 後台手動建立團隊帳號，**不開放公開註冊**），登入後解鎖管理功能。
+* **一般使用者（未登入或非團隊白名單）**：僅能檢視 2D 平面圖、空位統計、篩選相鄰空位與點選查看座位持續時間。介面上**完全隱藏**管理員工具、環境切換、手動覆寫與校正入口。
+* **團隊管理員（已登入且於白名單內）**：透過 **Firebase Authentication（Google 帳號登入）** 驗證身份，並由 `ADMIN_EMAILS` 與 Firestore Security Rules 雙重比對團隊 Gmail 白名單，登入後解鎖管理功能。
 
 ### 3.2 Cloud Firestore Security Rules 規格
 ```javascript
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isTeamAdmin() {
+      return request.auth != null
+        && request.auth.token.email in [
+          "組員1@gmail.com",
+          "組員2@gmail.com"
+        ];
+    }
+
     match /restaurants/{restaurantId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isTeamAdmin();
 
       match /seats/{seatId} {
         allow read: if true;
-        allow write: if request.auth != null;
+        allow write: if isTeamAdmin();
       }
     }
   }

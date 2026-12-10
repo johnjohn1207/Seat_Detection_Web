@@ -1,9 +1,10 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
-// [符合 SPEC.md Section 3] 引入 Firebase Auth（Email + 密碼團隊管理登入）
+// [符合 SPEC.md Section 3] 引入 Firebase Auth（Google 帳號登入 + 白名單權限）
 import {
+  GoogleAuthProvider,
   getAuth,
   onAuthStateChanged,
-  signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
 import {
@@ -15,7 +16,7 @@ import {
   setDoc,
   writeBatch,
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
-import { RESTAURANT_ID, VENUE_NAME, firebaseConfig } from "./firebase-config.js";
+import { ADMIN_EMAILS, RESTAURANT_ID, VENUE_NAME, firebaseConfig } from "./firebase-config.js";
 // [新增功能 #4B] 引入四點 Homography 透視校正工具
 import { applyHomography, computeHomography } from "./homography.js";
 
@@ -68,6 +69,7 @@ const els = {
   inputCustomTableLabel: document.getElementById("inputCustomTableLabel"),
   inputCustomTableAngle: document.getElementById("inputCustomTableAngle"),
   tableAngleDisplay: document.getElementById("tableAngleDisplay"),
+  chkCustomTableOutlet: document.getElementById("chkCustomTableOutlet"),
   btnDeleteSelectedTable: document.getElementById("btnDeleteSelectedTable"),
   btnUserMode: document.getElementById("btnUserMode"),
   btnAdminMode: document.getElementById("btnAdminMode"),
@@ -99,18 +101,12 @@ const els = {
   btnClearHomography: document.getElementById("btnClearHomography"),
   btnSaveHomography: document.getElementById("btnSaveHomography"),
   authBar: document.getElementById("authBar"),
-  btnOpenLogin: document.getElementById("btnOpenLogin"),
+  btnGoogleLogin: document.getElementById("btnGoogleLogin"),
   authSignedIn: document.getElementById("authSignedIn"),
   authEmailText: document.getElementById("authEmailText"),
+  authNoticeText: document.getElementById("authNoticeText"),
   btnLogout: document.getElementById("btnLogout"),
   modeTabs: document.getElementById("modeTabs"),
-  loginModal: document.getElementById("loginModal"),
-  btnCloseLogin: document.getElementById("btnCloseLogin"),
-  loginForm: document.getElementById("loginForm"),
-  inputLoginEmail: document.getElementById("inputLoginEmail"),
-  inputLoginPassword: document.getElementById("inputLoginPassword"),
-  loginErrorText: document.getElementById("loginErrorText"),
-  btnSubmitLogin: document.getElementById("btnSubmitLogin"),
 };
 
 const state = {
@@ -144,23 +140,42 @@ const state = {
   activePreviewRunKey: null,
 };
 
+/** 依 7 張學餐實景照建立正式範例格局：中央長桌 A1/A2、木紋柱插座桌 B1、自助餐高腳吧台 C1 */
+function createCafeteriaTables() {
+  return [
+    { id: "tbl_a1", shape: "rect", x: 170, y: 174, w: 230, h: 52, angle: 0, label: "中央長桌 A1", has_outlet: false },
+    { id: "tbl_a2", shape: "rect", x: 170, y: 344, w: 230, h: 52, angle: 0, label: "中央長桌 A2", has_outlet: false },
+    { id: "tbl_b1", shape: "round", x: 560, y: 168, w: 158, h: 158, angle: 0, label: "柱邊桌 B1", has_outlet: true },
+    { id: "tbl_c1", shape: "bar", x: 540, y: 392, w: 260, h: 40, angle: 0, label: "高腳吧台 C1", has_outlet: true },
+  ];
+}
+
 function createDemoSeats() {
   const now = Math.floor(Date.now() / 1000);
   return {
-    S01: { id: "S01", label: "101-1", status: "available", manual_override: null, updatedAtSec: now - 320, layout: { x: 110, y: 120, table_id: "101", angle: 0 } },
-    S02: { id: "S02", label: "101-2", status: "available", manual_override: null, updatedAtSec: now - 190, layout: { x: 190, y: 120, table_id: "101", angle: 0 } },
-    S03: { id: "S03", label: "101-3", status: "occupied", manual_override: null, updatedAtSec: now - 640, layout: { x: 110, y: 230, table_id: "101", angle: 180 } },
-    S04: { id: "S04", label: "101-4", status: "checking", manual_override: null, updatedAtSec: now - 12, layout: { x: 190, y: 230, table_id: "101", angle: 180 } },
+    // 中央白色長桌 A1（上下各 3 席，對應圖 2、圖 6 紅白塑膠椅主實驗區）
+    S01: { id: "S01", label: "A1-1", status: "available", manual_override: null, updatedAtSec: now - 320, layout: { x: 185, y: 120, table_id: "A1", angle: 0 } },
+    S02: { id: "S02", label: "A1-2", status: "available", manual_override: null, updatedAtSec: now - 190, layout: { x: 258, y: 120, table_id: "A1", angle: 0 } },
+    S03: { id: "S03", label: "A1-3", status: "occupied", manual_override: null, updatedAtSec: now - 640, layout: { x: 332, y: 120, table_id: "A1", angle: 0 } },
+    S04: { id: "S04", label: "A1-4", status: "available", manual_override: null, updatedAtSec: now - 210, layout: { x: 185, y: 234, table_id: "A1", angle: 180 } },
+    S05: { id: "S05", label: "A1-5", status: "occupied", manual_override: null, updatedAtSec: now - 510, layout: { x: 258, y: 234, table_id: "A1", angle: 180 } },
+    S06: { id: "S06", label: "A1-6", status: "available", manual_override: null, updatedAtSec: now - 480, layout: { x: 332, y: 234, table_id: "A1", angle: 180 } },
 
-    S05: { id: "S05", label: "102-1", status: "available", manual_override: null, updatedAtSec: now - 510, layout: { x: 370, y: 120, table_id: "102", angle: 0 } },
-    S06: { id: "S06", label: "102-2", status: "available", manual_override: null, updatedAtSec: now - 480, layout: { x: 450, y: 120, table_id: "102", angle: 0 } },
-    S07: { id: "S07", label: "102-3", status: "available", manual_override: null, updatedAtSec: now - 230, layout: { x: 370, y: 230, table_id: "102", angle: 180 } },
-    S08: { id: "S08", label: "102-4", status: "available", manual_override: null, updatedAtSec: now - 230, layout: { x: 450, y: 230, table_id: "102", angle: 180 } },
+    // 中央白色長桌 A2（上下各 2 席）
+    S07: { id: "S07", label: "A2-1", status: "available", manual_override: null, updatedAtSec: now - 230, layout: { x: 210, y: 290, table_id: "A2", angle: 0 } },
+    S08: { id: "S08", label: "A2-2", status: "available", manual_override: null, updatedAtSec: now - 230, layout: { x: 306, y: 290, table_id: "A2", angle: 0 } },
+    S09: { id: "S09", label: "A2-3", status: "occupied", manual_override: null, updatedAtSec: now - 920, layout: { x: 210, y: 404, table_id: "A2", angle: 180 } },
+    S10: { id: "S10", label: "A2-4", status: "available", manual_override: null, updatedAtSec: now - 150, layout: { x: 306, y: 404, table_id: "A2", angle: 180 } },
 
-    S09: { id: "S09", label: "103-1", status: "occupied", manual_override: null, updatedAtSec: now - 920, layout: { x: 630, y: 120, table_id: "103", angle: 0 } },
-    S10: { id: "S10", label: "103-2", status: "occupied", manual_override: "occupied", updatedAtSec: now - 150, layout: { x: 710, y: 120, table_id: "103", angle: 0 } },
-    S11: { id: "S11", label: "103-3", status: "available", manual_override: null, updatedAtSec: now - 75, layout: { x: 630, y: 230, table_id: "103", angle: 180 } },
-    S12: { id: "S12", label: "103-4", status: "checking", manual_override: null, updatedAtSec: now - 8, layout: { x: 710, y: 230, table_id: "103", angle: 180 } },
+    // 柱邊環形插座桌 B1（對應圖 1、圖 4 綠/米色軟墊椅，附插座）
+    S11: { id: "S11", label: "B1-1", status: "available", manual_override: null, updatedAtSec: now - 75, layout: { x: 614, y: 112, table_id: "B1", angle: 0 } },
+    S12: { id: "S12", label: "B1-2", status: "occupied", manual_override: null, updatedAtSec: now - 420, layout: { x: 726, y: 224, table_id: "B1", angle: 90 } },
+    S13: { id: "S13", label: "B1-3", status: "available", manual_override: null, updatedAtSec: now - 180, layout: { x: 498, y: 224, table_id: "B1", angle: 270 } },
+
+    // 自助餐旁單排高腳吧台 C1（對應圖 3，附插座）
+    S14: { id: "S14", label: "C1-1", status: "available", manual_override: null, updatedAtSec: now - 95, layout: { x: 560, y: 440, table_id: "C1", angle: 180 } },
+    S15: { id: "S15", label: "C1-2", status: "occupied", manual_override: null, updatedAtSec: now - 310, layout: { x: 644, y: 440, table_id: "C1", angle: 180 } },
+    S16: { id: "S16", label: "C1-3", status: "available", manual_override: null, updatedAtSec: now - 60, layout: { x: 728, y: 440, table_id: "C1", angle: 180 } },
   };
 }
 
@@ -281,6 +296,26 @@ function computeMatchingSeatIds(seatEntries) {
     return new Set(availableNodes.map((n) => n.id));
   }
 
+  // 篩選「有插座空位」：判斷空椅中心是否在任一張附插座桌子外擴 56px 範圍內
+  if (state.filter === "outlet") {
+    const activeTables = state.isEditingLayout ? state.draftTables : state.customTables;
+    const outletTables = (activeTables || []).filter((t) => Boolean(t.has_outlet));
+    const matchedOutlet = new Set();
+    availableNodes.forEach((n) => {
+      const nearOutlet = outletTables.some((t) => {
+        const pad = 56;
+        return (
+          n.cx >= t.x - pad &&
+          n.cx <= t.x + t.w + pad &&
+          n.cy >= t.y - pad &&
+          n.cy <= t.y + t.h + pad
+        );
+      });
+      if (nearOutlet) matchedOutlet.add(n.id);
+    });
+    return matchedOutlet;
+  }
+
   const minRequired = state.filter === "quad" ? 4 : 2;
   const visited = new Set();
   const matched = new Set();
@@ -336,6 +371,14 @@ function renderWoodTables(seatEntries) {
       num.style.transform = `rotate(${-(tbl.angle || 0)}deg)`;
       num.textContent = tbl.label || tbl.id;
       el.appendChild(num);
+
+      if (tbl.has_outlet) {
+        const outletTag = document.createElement("span");
+        outletTag.className = "outlet-tag";
+        outletTag.style.transform = `rotate(${-(tbl.angle || 0)}deg)`;
+        outletTag.textContent = "插座";
+        el.appendChild(outletTag);
+      }
 
       if (state.isEditingLayout) {
         attachTableDragHandler(el, tbl);
@@ -664,6 +707,9 @@ function renderTableInspector() {
     els.inputCustomTableAngle.value = String(tbl.angle || 0);
     els.tableAngleDisplay.textContent = `${tbl.angle || 0}°`;
   }
+  if (els.chkCustomTableOutlet) {
+    els.chkCustomTableOutlet.checked = Boolean(tbl.has_outlet);
+  }
 }
 
 async function writeSeatUpdate(seatId, partial) {
@@ -705,7 +751,11 @@ async function saveDraftLayout() {
 }
 
 function canAccessAdmin() {
-  return !state.isFirebaseLive || Boolean(state.authUser);
+  if (!state.isFirebaseLive) return true;
+  if (!state.authUser) return false;
+  if (!Array.isArray(ADMIN_EMAILS) || ADMIN_EMAILS.length === 0) return true;
+  const email = (state.authUser.email || "").toLowerCase();
+  return ADMIN_EMAILS.map((e) => e.toLowerCase()).includes(email);
 }
 
 function syncAdminUi() {
@@ -718,14 +768,20 @@ function syncAdminUi() {
     state.draftTables = [];
   }
 
-  // [符合 SPEC.md Section 3] 未登入外人隱藏環境切換與管理員分頁，僅顯示團隊登入入口
+  // [符合 SPEC.md Section 3] 未登入或非團隊白名單隱藏環境切換與管理員分頁
   els.envSelect.style.display = authed ? "inline-block" : "none";
   els.modeTabs.style.display = authed ? "grid" : "none";
   if (state.isFirebaseLive) {
     els.authBar.style.display = "block";
-    els.btnOpenLogin.style.display = state.authUser ? "none" : "block";
+    els.btnGoogleLogin.style.display = state.authUser ? "none" : "block";
     els.authSignedIn.style.display = state.authUser ? "flex" : "none";
     els.authEmailText.textContent = state.authUser?.email || "";
+    if (state.authUser && !authed) {
+      els.authNoticeText.textContent = "此 Google 帳號不在團隊白名單內，僅限檢視。";
+      els.authNoticeText.style.display = "block";
+    } else if (!state.authUser) {
+      els.authNoticeText.style.display = "none";
+    }
   } else {
     els.authBar.style.display = "none";
   }
@@ -911,39 +967,25 @@ function bindEvents() {
     pollRunnerStatus();
   });
 
-  // [符合 SPEC.md Section 3] Firebase Auth 團隊登入 / 登出事件
-  els.btnOpenLogin.addEventListener("click", () => {
-    els.loginErrorText.style.display = "none";
-    els.loginModal.style.display = "flex";
-    els.inputLoginEmail.focus();
-  });
-
-  els.btnCloseLogin.addEventListener("click", () => {
-    els.loginModal.style.display = "none";
-  });
-
-  els.loginForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  // [符合 SPEC.md Section 3] Firebase Auth Google 帳號登入 / 登出事件
+  els.btnGoogleLogin.addEventListener("click", async () => {
     if (!state.auth) return;
-    els.btnSubmitLogin.disabled = true;
-    els.loginErrorText.style.display = "none";
+    els.btnGoogleLogin.disabled = true;
+    els.authNoticeText.style.display = "none";
     try {
-      await signInWithEmailAndPassword(
-        state.auth,
-        els.inputLoginEmail.value.trim(),
-        els.inputLoginPassword.value
-      );
-      els.inputLoginPassword.value = "";
-      els.loginModal.style.display = "none";
-      state.mode = "admin";
+      const provider = new GoogleAuthProvider();
+      await signInWithPopup(state.auth, provider);
+      if (canAccessAdmin()) {
+        state.mode = "admin";
+        pollRunnerStatus();
+      }
       syncAdminUi();
       renderFloorplan();
-      pollRunnerStatus();
     } catch (err) {
-      els.loginErrorText.textContent = `登入失敗：${err.code || err.message}`;
-      els.loginErrorText.style.display = "block";
+      els.authNoticeText.textContent = `Google 登入失敗：${err.code || err.message}`;
+      els.authNoticeText.style.display = "block";
     } finally {
-      els.btnSubmitLogin.disabled = false;
+      els.btnGoogleLogin.disabled = false;
     }
   });
 
@@ -1038,6 +1080,13 @@ function bindEvents() {
     renderFloorplan();
   });
 
+  els.chkCustomTableOutlet.addEventListener("change", () => {
+    const tbl = state.draftTables.find((t) => t.id === state.selectedTableId);
+    if (!tbl) return;
+    tbl.has_outlet = els.chkCustomTableOutlet.checked;
+    renderFloorplan();
+  });
+
   els.btnDeleteSelectedTable.addEventListener("click", () => {
     if (!state.selectedTableId) return;
     state.draftTables = state.draftTables.filter((t) => t.id !== state.selectedTableId);
@@ -1115,7 +1164,13 @@ function bindEvents() {
   els.btnSeedFirestore.addEventListener("click", async () => {
     if (!state.isFirebaseLive || !state.db || state.restaurantId === "test") return;
     const demoSeats = createDemoSeats();
+    const demoTables = createCafeteriaTables();
     const batch = writeBatch(state.db);
+    batch.set(
+      doc(state.db, "restaurants", state.restaurantId),
+      { tables: demoTables },
+      { merge: true }
+    );
     for (const [seatId, seat] of Object.entries(demoSeats)) {
       const seatDoc = doc(state.db, "restaurants", state.restaurantId, "seats", seatId);
       batch.set(
@@ -1312,6 +1367,7 @@ function startApp() {
     subscribeFirestore(state.restaurantId);
   } else {
     state.seats = createDemoSeats();
+    state.customTables = createCafeteriaTables();
     state.isFirebaseLive = false;
     renderConnectionStatus();
     renderFloorplan();
