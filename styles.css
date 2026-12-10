@@ -357,6 +357,41 @@ body {
   line-height: 1;
 }
 
+/* 高密度座位自動縮小模式（避免 25~45 張椅子在平面圖上互相蓋住） */
+.chair-node.compact {
+  width: 40px;
+  height: 36px;
+}
+
+.chair-node.compact .chair-label {
+  font-size: 10px;
+}
+
+.chair-node.compact .person-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 2px;
+}
+
+.chair-node.micro {
+  width: 32px;
+  height: 28px;
+}
+
+.chair-node.micro .chair-back {
+  height: 4px;
+}
+
+.chair-node.micro .chair-label {
+  font-size: 9px;
+}
+
+.chair-node.micro .person-dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 1px;
+}
+
 /* 入座人形俯視小點（有人時顯示） */
 .person-dot {
   width: 10px;

@@ -133,6 +133,8 @@ const state = {
   // [新增功能 #4A] 獨立不規則桌子清單（round / rect / bar）
   customTables: [],
   draftTables: [],
+  // [個人擴充 #9] Python 自動偵測的餐桌錨點（用於 Seatify 桌為錨點環繞排版）
+  autoTables: [],
   // [新增功能 #4B] 四點 Homography 矩陣與校正點
   homography: null,
   calibPoints: [],
@@ -528,9 +530,187 @@ function renderConnectionStatus() {
     : `Firestore 即時同步｜restaurants/${state.restaurantId}${homoTag}`;
 }
 
+function getChairSizeForCount(count) {
+  if (count >= 29) return { w: 32, h: 28, cls: "micro" };
+  if (count >= 17) return { w: 40, h: 36, cls: "compact" };
+  return { w: CHAIR_W, h: CHAIR_H, cls: "" };
+}
+
+/** 輕量防重疊排斥演算法：針對自動映射的 live_ 座位輕微推開重疊方塊，保留相對方位且確保互不遮擋 */
+function resolveLiveOverlaps(items, w, h, gap = 4) {
+  const minDx = w + gap;
+  const minDy = h + gap;
+  for (let iter = 0; iter < 16; iter += 1) {
+    let moved = false;
+    for (let i = 0; i < items.length; i += 1) {
+      for (let j = i + 1; j < items.length; j += 1) {
+        const a = items[i];
+        const b = items[j];
+        if (!a.autoPlaced && !b.autoPlaced) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const overlapX = minDx - Math.abs(dx);
+        const overlapY = minDy - Math.abs(dy);
+        if (overlapX > 0 && overlapY > 0) {
+          moved = true;
+          if (overlapX < overlapY) {
+            const push = (dx >= 0 ? 1 : -1) * (overlapX / 2 + 0.5);
+            if (a.autoPlaced) a.x -= push;
+            if (b.autoPlaced) b.x += push;
+          } else {
+            const push = (dy >= 0 ? 1 : -1) * (overlapY / 2 + 0.5);
+            if (a.autoPlaced) a.y -= push;
+            if (b.autoPlaced) b.y += push;
+          }
+          a.x = Math.max(34, Math.min(STAGE_W - w - 34, a.x));
+          a.y = Math.max(98, Math.min(STAGE_H - h - 56, a.y));
+          b.x = Math.max(34, Math.min(STAGE_W - w - 34, b.x));
+          b.y = Math.max(98, Math.min(STAGE_H - h - 56, b.y));
+        }
+      }
+    }
+    if (!moved) break;
+  }
+}
+
+/** [個人擴充 #9] Seatify 桌為錨點自動環繞排版：依歐氏距離將椅子歸屬最近桌子，並整齊排於桌上下兩側 */
+function buildTableAnchoredPlan(seatEntries, chairDim) {
+  const mapPoint = (cx, cy) => {
+    if (state.homography && Array.isArray(state.homography.matrix)) {
+      const pt = applyHomography(state.homography.matrix, cx, cy);
+      if (pt) return { x: pt.x, y: pt.y };
+    }
+    return {
+      x: 150 + (cx / CAM_W) * (STAGE_W - 300),
+      y: 145 + (cy / CAM_H) * (STAGE_H - 270),
+    };
+  };
+
+  const tables = state.autoTables.map((t, idx) => {
+    const cx = (t.box.x1 + t.box.x2) / 2;
+    const cy = (t.box.y1 + t.box.y2) / 2;
+    const p = mapPoint(cx, cy);
+    return {
+      id: t.id || `T${idx + 1}`,
+      label: t.id || `T${idx + 1}`,
+      shape: "rect",
+      camCx: cx,
+      camCy: cy,
+      cx: p.x,
+      cy: p.y,
+      w: 140,
+      h: 44,
+      angle: 0,
+      seats: [],
+    };
+  });
+
+  const unassigned = [];
+  seatEntries.forEach(([seatId, seat], index) => {
+    const hasManualLayout =
+      seat.layout && typeof seat.layout.x === "number" && typeof seat.layout.y === "number";
+    if (hasManualLayout || !seat.box) {
+      const l = getEffectiveLayout(seatId, seat, index);
+      unassigned.push({ seatId, seat, layout: l, x: l.x, y: l.y, angle: resolveChairAngle(l), autoPlaced: false });
+      return;
+    }
+    const scx = (seat.box.x1 + seat.box.x2) / 2;
+    const scy = (seat.box.y1 + seat.box.y2) / 2;
+    let bestT = tables[0];
+    let bestDist = Infinity;
+    tables.forEach((tbl) => {
+      const d = Math.hypot(scx - tbl.camCx, scy - tbl.camCy);
+      if (d < bestDist) {
+        bestDist = d;
+        bestT = tbl;
+      }
+    });
+    bestT.seats.push({ seatId, seat, scx, scy });
+  });
+
+  // 依每張椅子相對於桌子的真實前後側（scy vs camCy）分排並決定木桌寬度
+  const gapX = 6;
+  tables.forEach((tbl) => {
+    tbl.topSeats = tbl.seats.filter((s) => s.scy < tbl.camCy).sort((a, b) => a.scx - b.scx);
+    tbl.botSeats = tbl.seats.filter((s) => s.scy >= tbl.camCy).sort((a, b) => a.scx - b.scx);
+    const cols = Math.max(2, tbl.topSeats.length, tbl.botSeats.length);
+    tbl.w = Math.min(280, Math.max(110, cols * (chairDim.w + gapX) + 12));
+    tbl.h = 42;
+    tbl.x = Math.max(150, Math.min(STAGE_W - tbl.w - 40, tbl.cx - tbl.w / 2));
+    tbl.y = Math.max(105 + chairDim.h, Math.min(STAGE_H - tbl.h - chairDim.h - 68, tbl.cy - tbl.h / 2));
+  });
+
+  // 拉開桌子間距，為上下排椅子保留乾淨走道空間
+  const padX = 24;
+  const padY = chairDim.h * 2 + 26;
+  for (let iter = 0; iter < 24; iter += 1) {
+    let moved = false;
+    for (let i = 0; i < tables.length; i += 1) {
+      for (let j = i + 1; j < tables.length; j += 1) {
+        const a = tables[i];
+        const b = tables[j];
+        const acx = a.x + a.w / 2;
+        const acy = a.y + a.h / 2;
+        const bcx = b.x + b.w / 2;
+        const bcy = b.y + b.h / 2;
+        const ox = (a.w + b.w) / 2 + padX - Math.abs(bcx - acx);
+        const oy = (a.h + b.h) / 2 + padY - Math.abs(bcy - acy);
+        if (ox > 0 && oy > 0) {
+          moved = true;
+          if (ox < oy) {
+            const push = (bcx >= acx ? 1 : -1) * (ox / 2 + 0.5);
+            a.x -= push;
+            b.x += push;
+          } else {
+            const push = (bcy >= acy ? 1 : -1) * (oy / 2 + 0.5);
+            a.y -= push;
+            b.y += push;
+          }
+          a.x = Math.max(145, Math.min(STAGE_W - a.w - 36, a.x));
+          a.y = Math.max(105 + chairDim.h, Math.min(STAGE_H - a.h - chairDim.h - 64, a.y));
+          b.x = Math.max(145, Math.min(STAGE_W - b.w - 36, b.x));
+          b.y = Math.max(105 + chairDim.h, Math.min(STAGE_H - b.h - chairDim.h - 64, b.y));
+        }
+      }
+    }
+    if (!moved) break;
+  }
+
+  // 將每桌的椅子依真實前後側整齊排列於桌子上側（0°）與下側（180°）
+  const positioned = [...unassigned];
+  tables.forEach((tbl) => {
+    const topSeats = tbl.topSeats || [];
+    const botSeats = tbl.botSeats || [];
+
+    const placeRow = (rowSeats, y, angle) => {
+      if (!rowSeats.length) return;
+      const totalW = rowSeats.length * chairDim.w + (rowSeats.length - 1) * gapX;
+      const startX = tbl.x + (tbl.w - totalW) / 2;
+      rowSeats.forEach((item, idx) => {
+        const x = startX + idx * (chairDim.w + gapX);
+        positioned.push({
+          seatId: item.seatId,
+          seat: item.seat,
+          layout: { x, y, table_id: tbl.id, angle },
+          x,
+          y,
+          angle,
+          autoPlaced: false,
+        });
+      });
+    };
+
+    placeRow(topSeats, tbl.y - chairDim.h - 5, 0);
+    placeRow(botSeats, tbl.y + tbl.h + 5, 180);
+  });
+
+  return { tables, positioned };
+}
+
 function renderFloorplan() {
   const seatEntries = Object.entries(state.seats).sort(([a], [b]) => a.localeCompare(b));
   const matchedIds = computeMatchingSeatIds(seatEntries);
+  const chairDim = getChairSizeForCount(seatEntries.length);
 
   let available = 0;
   let occupied = 0;
@@ -544,23 +724,70 @@ function renderFloorplan() {
   els.occupiedCount.textContent = String(occupied);
   els.totalCount.textContent = String(seatEntries.length);
 
-  renderWoodTables(seatEntries);
+  let positioned;
+  const useTableAnchored =
+    !state.isEditingLayout &&
+    state.customTables.length === 0 &&
+    state.autoTables.length > 0 &&
+    seatEntries.length > 0;
+
+  if (useTableAnchored) {
+    // [個人擴充 #9] Seatify 桌為錨點自動環繞排版（徹底消除散亂重疊）
+    const plan = buildTableAnchoredPlan(seatEntries, chairDim);
+    els.tablesLayer.innerHTML = "";
+    plan.tables.forEach((tbl) => {
+      const el = document.createElement("div");
+      el.className = "wood-table shape-rect";
+      el.style.left = `${Math.round(tbl.x)}px`;
+      el.style.top = `${Math.round(tbl.y)}px`;
+      el.style.width = `${Math.round(tbl.w)}px`;
+      el.style.height = `${Math.round(tbl.h)}px`;
+      const num = document.createElement("span");
+      num.className = "wood-table-num";
+      num.textContent = tbl.label;
+      el.appendChild(num);
+      els.tablesLayer.appendChild(el);
+    });
+    positioned = plan.positioned;
+  } else {
+    renderWoodTables(seatEntries);
+
+    // 先計算所有座位座標，再對自動映射的 live_ 座位執行防重疊推開
+    positioned = seatEntries.map(([seatId, seat], index) => {
+      const layout = getEffectiveLayout(seatId, seat, index);
+      const autoPlaced =
+        !state.isEditingLayout &&
+        !(seat.layout && typeof seat.layout.x === "number" && typeof seat.layout.y === "number");
+      return {
+        seatId,
+        seat,
+        layout,
+        x: layout.x,
+        y: layout.y,
+        angle: resolveChairAngle(layout),
+        autoPlaced,
+      };
+    });
+
+    if (positioned.some((p) => p.autoPlaced)) {
+      resolveLiveOverlaps(positioned, chairDim.w, chairDim.h, 4);
+    }
+  }
 
   els.seatsLayer.innerHTML = "";
-  seatEntries.forEach(([seatId, seat], index) => {
-    const layout = getEffectiveLayout(seatId, seat, index);
+  positioned.forEach(({ seatId, seat, layout, x, y, angle }) => {
     const effectiveStatus = getEffectiveStatus(seat);
     const isLocked = seat.manual_override === "available" || seat.manual_override === "occupied";
-    const angle = resolveChairAngle(layout);
+    const resolvedAngle = typeof angle === "number" ? angle : resolveChairAngle(layout);
 
     const node = document.createElement("div");
-    node.className = `chair-node status-${effectiveStatus}`;
+    node.className = `chair-node status-${effectiveStatus}${chairDim.cls ? ` ${chairDim.cls}` : ""}`;
     if (!matchedIds.has(seatId)) node.classList.add("dimmed");
     if (state.selectedSeatId === seatId) node.classList.add("selected");
-    node.style.left = `${layout.x}px`;
-    node.style.top = `${layout.y}px`;
+    node.style.left = `${Math.round(x)}px`;
+    node.style.top = `${Math.round(y)}px`;
     // [新增功能 #4A] 支援 360 度任意角度旋轉
-    node.style.transform = `rotate(${angle}deg)`;
+    node.style.transform = `rotate(${resolvedAngle}deg)`;
     node.dataset.seatId = seatId;
 
     const backEl = document.createElement("div");
@@ -570,7 +797,7 @@ function renderFloorplan() {
     const inner = document.createElement("div");
     inner.className = "chair-inner";
     // 反向旋轉文字，確保任何角度下座號皆水平好讀
-    inner.style.transform = `rotate(${-angle}deg)`;
+    inner.style.transform = `rotate(${-resolvedAngle}deg)`;
 
     const labelEl = document.createElement("span");
     labelEl.className = "chair-label";
@@ -588,13 +815,13 @@ function renderFloorplan() {
       const flag = document.createElement("span");
       flag.className = "manual-flag";
       flag.title = "管理員手動鎖定";
-      flag.style.transform = `rotate(${-angle}deg)`;
+      flag.style.transform = `rotate(${-resolvedAngle}deg)`;
       flag.textContent = "手";
       node.appendChild(flag);
     }
 
     if (state.isEditingLayout) {
-      attachDragHandler(node, seatId, { ...layout, angle });
+      attachDragHandler(node, seatId, { ...layout, angle: resolvedAngle });
     } else {
       node.addEventListener("click", () => {
         state.selectedSeatId = seatId;
@@ -820,6 +1047,7 @@ function subscribeFirestore(restaurantId) {
   state.draftTables = [];
   state.meta = { camera_status: null, last_heartbeat_sec: null };
   state.customTables = [];
+  state.autoTables = [];
   state.homography = null;
   syncAdminUi();
 
@@ -843,6 +1071,7 @@ function subscribeFirestore(restaurantId) {
             : null,
       };
       state.customTables = Array.isArray(data.tables) ? data.tables : [];
+      state.autoTables = Array.isArray(data.auto_tables) ? data.auto_tables : [];
       state.homography = data.homography || null;
       renderConnectionStatus();
       renderFloorplan();
@@ -1199,6 +1428,7 @@ function bindEvents() {
     ids.forEach((seatId) => {
       batch.delete(doc(state.db, "restaurants", state.restaurantId, "seats", seatId));
     });
+    batch.set(doc(state.db, "restaurants", state.restaurantId), { tables: [] }, { merge: true });
     await batch.commit();
   });
 
@@ -1312,7 +1542,7 @@ async function handleUploadVideo() {
   const params = new URLSearchParams({
     filename: file.name,
     restaurant_id: state.restaurantId,
-    chair_conf: "0.25",
+    chair_conf: "0.20",
     loop: els.chkLoopVideo.checked ? "1" : "0",
     headless: els.chkShowWindow.checked ? "0" : "1",
   });
