@@ -988,6 +988,44 @@ body {
   gap: 6px;
 }
 
+/* [符合 SPEC.md Section 3] 團隊登入狀態列與登入視窗 */
+.auth-signed-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.auth-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.login-modal-box {
+  width: min(380px, 100%);
+}
+
+.login-form {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.login-error {
+  font-size: 12px;
+  padding: 6px 8px;
+  background: #fef2f2;
+  border: 1px solid #dc2626;
+  color: #991b1b;
+}
+
 /* 手機與窄螢幕自適應 */
 @media (max-width: 960px) {
   .pos-shell {

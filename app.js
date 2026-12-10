@@ -1,4 +1,11 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+// [符合 SPEC.md Section 3] 引入 Firebase Auth（Email + 密碼團隊管理登入）
+import {
+  getAuth,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut,
+} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
 import {
   collection,
   doc,
@@ -20,6 +27,8 @@ const STAGE_H = 560;
 const CAM_W = 640;
 const CAM_H = 480;
 const RUNNER_API_BASE = "http://127.0.0.1:8001";
+// [符合 SPEC.md Section 5.3] 2D 俯視空間相鄰空位歐氏距離門檻（px）
+const ADJACENT_RADIUS_PX = 120;
 // [新增功能 #5] 心跳逾時門檻（秒）：Python 每 15 秒送一次，超過 35 秒視為斷線
 const HEARTBEAT_TIMEOUT_SECONDS = 35;
 // [新增功能 #4B] Homography 目標平面圖區域（順時針：左上、右上、右下、左下）
@@ -89,12 +98,27 @@ const els = {
   btnResetCalibPts: document.getElementById("btnResetCalibPts"),
   btnClearHomography: document.getElementById("btnClearHomography"),
   btnSaveHomography: document.getElementById("btnSaveHomography"),
+  authBar: document.getElementById("authBar"),
+  btnOpenLogin: document.getElementById("btnOpenLogin"),
+  authSignedIn: document.getElementById("authSignedIn"),
+  authEmailText: document.getElementById("authEmailText"),
+  btnLogout: document.getElementById("btnLogout"),
+  modeTabs: document.getElementById("modeTabs"),
+  loginModal: document.getElementById("loginModal"),
+  btnCloseLogin: document.getElementById("btnCloseLogin"),
+  loginForm: document.getElementById("loginForm"),
+  inputLoginEmail: document.getElementById("inputLoginEmail"),
+  inputLoginPassword: document.getElementById("inputLoginPassword"),
+  loginErrorText: document.getElementById("loginErrorText"),
+  btnSubmitLogin: document.getElementById("btnSubmitLogin"),
 };
 
 const state = {
   isFirebaseLive: false,
   firestoreError: null,
   db: null,
+  auth: null,
+  authUser: null,
   unsubscribeSeats: null,
   unsubscribeMeta: null,
   restaurantId: RESTAURANT_ID || "ui_dev",
@@ -237,28 +261,52 @@ function formatDuration(updatedAtSec) {
   return `${mins} 分 ${String(secs).padStart(2, "0")} 秒`;
 }
 
+/** [符合 SPEC.md Section 5.3] 以 2D 俯視歐氏距離（<= 120px）做連通分群，篩選 2 人 / 4 人相鄰空位 */
 function computeMatchingSeatIds(seatEntries) {
   if (state.filter === "all") {
     return new Set(seatEntries.map(([id]) => id));
   }
-  const availableEntries = seatEntries.filter(([, seat]) => getEffectiveStatus(seat) === "available");
+  const availableNodes = [];
+  seatEntries.forEach(([id, seat], idx) => {
+    if (getEffectiveStatus(seat) !== "available") return;
+    const layout = getEffectiveLayout(id, seat, idx);
+    availableNodes.push({
+      id,
+      cx: layout.x + CHAIR_W / 2,
+      cy: layout.y + CHAIR_H / 2,
+    });
+  });
+
   if (state.filter === "available") {
-    return new Set(availableEntries.map(([id]) => id));
+    return new Set(availableNodes.map((n) => n.id));
   }
 
   const minRequired = state.filter === "quad" ? 4 : 2;
-  const byTable = new Map();
-  availableEntries.forEach(([id, seat], idx) => {
-    const layout = getEffectiveLayout(id, seat, idx);
-    const key = layout.table_id || `solo_${id}`;
-    if (!byTable.has(key)) byTable.set(key, []);
-    byTable.get(key).push(id);
-  });
-
+  const visited = new Set();
   const matched = new Set();
-  for (const ids of byTable.values()) {
-    if (ids.length >= minRequired) {
-      ids.forEach((id) => matched.add(id));
+
+  for (let i = 0; i < availableNodes.length; i += 1) {
+    if (visited.has(i)) continue;
+    const queue = [i];
+    visited.add(i);
+    const cluster = [];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      cluster.push(availableNodes[cur].id);
+      for (let j = 0; j < availableNodes.length; j += 1) {
+        if (visited.has(j)) continue;
+        const dist = Math.hypot(
+          availableNodes[cur].cx - availableNodes[j].cx,
+          availableNodes[cur].cy - availableNodes[j].cy
+        );
+        if (dist <= ADJACENT_RADIUS_PX) {
+          visited.add(j);
+          queue.push(j);
+        }
+      }
+    }
+    if (cluster.length >= minRequired) {
+      cluster.forEach((id) => matched.add(id));
     }
   }
   return matched;
@@ -631,7 +679,9 @@ async function writeSeatUpdate(seatId, partial) {
 async function saveDraftLayout() {
   if (state.isFirebaseLive && state.db) {
     const batch = writeBatch(state.db);
+    // [符合 SPEC.md Section 6.2] 跳過暫時性 live_ 座位，僅持久化場地級桌子底圖與固定座位排版
     for (const [seatId, layout] of Object.entries(state.draftLayout)) {
+      if (seatId.startsWith("live_")) continue;
       const seatDoc = doc(state.db, "restaurants", state.restaurantId, "seats", seatId);
       batch.set(seatDoc, { layout }, { merge: true });
     }
@@ -640,7 +690,9 @@ async function saveDraftLayout() {
     await batch.commit();
   } else {
     for (const [seatId, layout] of Object.entries(state.draftLayout)) {
-      if (state.seats[seatId]) state.seats[seatId].layout = layout;
+      if (!seatId.startsWith("live_") && state.seats[seatId]) {
+        state.seats[seatId].layout = layout;
+      }
     }
     state.customTables = JSON.parse(JSON.stringify(state.draftTables));
   }
@@ -652,8 +704,33 @@ async function saveDraftLayout() {
   renderFloorplan();
 }
 
+function canAccessAdmin() {
+  return !state.isFirebaseLive || Boolean(state.authUser);
+}
+
 function syncAdminUi() {
-  const isAdmin = state.mode === "admin";
+  const authed = canAccessAdmin();
+  if (!authed && state.mode === "admin") {
+    state.mode = "user";
+    state.isEditingLayout = false;
+    state.selectedTableId = null;
+    state.draftLayout = {};
+    state.draftTables = [];
+  }
+
+  // [符合 SPEC.md Section 3] 未登入外人隱藏環境切換與管理員分頁，僅顯示團隊登入入口
+  els.envSelect.style.display = authed ? "inline-block" : "none";
+  els.modeTabs.style.display = authed ? "grid" : "none";
+  if (state.isFirebaseLive) {
+    els.authBar.style.display = "block";
+    els.btnOpenLogin.style.display = state.authUser ? "none" : "block";
+    els.authSignedIn.style.display = state.authUser ? "flex" : "none";
+    els.authEmailText.textContent = state.authUser?.email || "";
+  } else {
+    els.authBar.style.display = "none";
+  }
+
+  const isAdmin = authed && state.mode === "admin";
   els.btnUserMode.classList.toggle("active", !isAdmin);
   els.btnAdminMode.classList.toggle("active", isAdmin);
   els.adminTools.style.display = isAdmin ? "flex" : "none";
@@ -827,10 +904,55 @@ function bindEvents() {
   });
 
   els.btnAdminMode.addEventListener("click", () => {
+    if (!canAccessAdmin()) return;
     state.mode = "admin";
     syncAdminUi();
     renderFloorplan();
     pollRunnerStatus();
+  });
+
+  // [符合 SPEC.md Section 3] Firebase Auth 團隊登入 / 登出事件
+  els.btnOpenLogin.addEventListener("click", () => {
+    els.loginErrorText.style.display = "none";
+    els.loginModal.style.display = "flex";
+    els.inputLoginEmail.focus();
+  });
+
+  els.btnCloseLogin.addEventListener("click", () => {
+    els.loginModal.style.display = "none";
+  });
+
+  els.loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.auth) return;
+    els.btnSubmitLogin.disabled = true;
+    els.loginErrorText.style.display = "none";
+    try {
+      await signInWithEmailAndPassword(
+        state.auth,
+        els.inputLoginEmail.value.trim(),
+        els.inputLoginPassword.value
+      );
+      els.inputLoginPassword.value = "";
+      els.loginModal.style.display = "none";
+      state.mode = "admin";
+      syncAdminUi();
+      renderFloorplan();
+      pollRunnerStatus();
+    } catch (err) {
+      els.loginErrorText.textContent = `登入失敗：${err.code || err.message}`;
+      els.loginErrorText.style.display = "block";
+    } finally {
+      els.btnSubmitLogin.disabled = false;
+    }
+  });
+
+  els.btnLogout.addEventListener("click", async () => {
+    if (!state.auth) return;
+    await signOut(state.auth);
+    state.mode = "user";
+    syncAdminUi();
+    renderFloorplan();
   });
 
   document.querySelectorAll(".seg-btn").forEach((btn) => {
@@ -1178,7 +1300,15 @@ function startApp() {
   if (firebaseConfig.projectId && firebaseConfig.projectId.trim() !== "") {
     const app = initializeApp(firebaseConfig);
     state.db = getFirestore(app);
+    state.auth = getAuth(app);
     state.isFirebaseLive = true;
+
+    onAuthStateChanged(state.auth, (user) => {
+      state.authUser = user || null;
+      syncAdminUi();
+      renderFloorplan();
+    });
+
     subscribeFirestore(state.restaurantId);
   } else {
     state.seats = createDemoSeats();

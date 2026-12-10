@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css?v=7" />
+  <link rel="stylesheet" href="./styles.css?v=8" />
 </head>
 <body>
   <div class="pos-shell">
@@ -27,8 +27,8 @@
         <div class="filter-bar" role="group" aria-label="空位篩選">
           <button class="seg-btn active" data-filter="all" type="button">全部</button>
           <button class="seg-btn" data-filter="available" type="button">只看空位</button>
-          <button class="seg-btn" data-filter="pair" type="button">2 人以上同桌</button>
-          <button class="seg-btn" data-filter="quad" type="button">4 人同桌</button>
+          <button class="seg-btn" data-filter="pair" type="button">2 人以上相鄰</button>
+          <button class="seg-btn" data-filter="quad" type="button">4 人以上相鄰</button>
         </div>
       </div>
 
@@ -128,7 +128,7 @@
       <section class="side-section side-header">
         <div class="venue-row">
           <h1 class="venue-name" id="venueName">社課實驗教室</h1>
-          <select class="env-select" id="envSelect" aria-label="選擇資料環境">
+          <select class="env-select" id="envSelect" aria-label="選擇資料環境" style="display: none;">
             <option value="ui_dev">ui_dev（隔離）</option>
             <option value="test">test（實機）</option>
           </select>
@@ -227,9 +227,17 @@
         </div>
       </section>
 
-      <!-- 4. 底部模式切換與排版管理 -->
+      <!-- 4. 底部團隊登入、模式切換與排版管理（依 SPEC.md Section 3 權限隔離） -->
       <section class="side-section side-footer">
-        <div class="mode-tabs" role="tablist" aria-label="檢視模式">
+        <div class="auth-bar" id="authBar">
+          <button class="pos-btn full" id="btnOpenLogin" type="button">團隊管理登入</button>
+          <div class="auth-signed-in" id="authSignedIn" style="display: none;">
+            <span class="auth-email" id="authEmailText"></span>
+            <button class="mini-btn" id="btnLogout" type="button">登出</button>
+          </div>
+        </div>
+
+        <div class="mode-tabs" id="modeTabs" role="tablist" aria-label="檢視模式" style="display: none;">
           <button class="mode-tab active" id="btnUserMode" type="button" role="tab">使用者檢視</button>
           <button class="mode-tab" id="btnAdminMode" type="button" role="tab">管理員模式</button>
         </div>
@@ -307,6 +315,28 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=7"></script>
+  <!-- [符合 SPEC.md Section 3] 團隊管理員登入視窗（Firebase Auth Email + 密碼） -->
+  <div class="modal-backdrop" id="loginModal" style="display: none;">
+    <div class="modal-box login-modal-box">
+      <div class="modal-head">
+        <span>團隊管理員登入</span>
+        <button class="monitor-btn" id="btnCloseLogin" type="button">關閉</button>
+      </div>
+      <form class="login-form" id="loginForm">
+        <label class="prop-field">
+          <span>團隊 Email</span>
+          <input id="inputLoginEmail" type="email" required autocomplete="username" placeholder="admin@example.com" />
+        </label>
+        <label class="prop-field">
+          <span>密碼</span>
+          <input id="inputLoginPassword" type="password" required autocomplete="current-password" />
+        </label>
+        <div class="login-error" id="loginErrorText" style="display: none;"></div>
+        <button class="pos-btn full primary" id="btnSubmitLogin" type="submit">登入管理模式</button>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js?v=8"></script>
 </body>
 </html>
