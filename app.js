@@ -92,6 +92,7 @@ const state = {
   selectedAngle: 0,
   seats: {},
   draftLayout: {},
+  draftLabels: {},
   tables: [],
   draftTables: [],
   meta: {
@@ -103,6 +104,9 @@ const state = {
 };
 
 function formatShortLabel(seatId, seat) {
+  if (state.isEditingLayout && state.draftLabels[seatId]) {
+    return state.draftLabels[seatId];
+  }
   return seat.label || seatId;
 }
 
@@ -235,6 +239,18 @@ function renderWoodTables() {
     el.appendChild(num);
 
     if (state.isEditingLayout) {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "table-del-btn";
+      delBtn.title = "刪除此空桌";
+      delBtn.textContent = "×";
+      delBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.draftTables = state.draftTables.filter((t) => t.id !== tbl.id);
+        renderFloorplan();
+      });
+      el.appendChild(delBtn);
       attachTableDragHandler(el, tbl);
     }
     els.tablesLayer.appendChild(el);
@@ -392,6 +408,13 @@ function renderFloorplan() {
 function attachDragHandler(node, seatId, initialLayout, chairDim) {
   node.addEventListener("pointerdown", (e) => {
     e.preventDefault();
+    state.selectedSeatId = seatId;
+    state.selectedAngle = resolveChairAngle(initialLayout);
+    if (syncChannel) syncChannel.postMessage({ type: "select", seatId });
+    document.querySelectorAll(".chair-node.selected").forEach((el) => el.classList.remove("selected"));
+    node.classList.add("selected");
+    renderInspector();
+
     node.setPointerCapture(e.pointerId);
     node.classList.add("dragging");
 
@@ -399,13 +422,18 @@ function attachDragHandler(node, seatId, initialLayout, chairDim) {
     const startY = e.clientY;
     const origX = initialLayout.x;
     const origY = initialLayout.y;
+    let moved = false;
 
     const onMove = (moveEvent) => {
-      const rawX = origX + (moveEvent.clientX - startX);
-      const rawY = origY + (moveEvent.clientY - startY);
+      const dx = moveEvent.clientX - startX;
+      const dy = moveEvent.clientY - startY;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+      const rawX = origX + dx;
+      const rawY = origY + dy;
       const snappedX = Math.max(36, Math.min(STAGE_W - chairDim.w - 36, Math.round(rawX / GRID_STEP) * GRID_STEP));
       const snappedY = Math.max(76, Math.min(STAGE_H - chairDim.h - 72, Math.round(rawY / GRID_STEP) * GRID_STEP));
-      state.draftLayout[seatId] = { ...initialLayout, x: snappedX, y: snappedY };
+      const cur = state.draftLayout[seatId] || initialLayout;
+      state.draftLayout[seatId] = { ...cur, x: snappedX, y: snappedY };
       node.style.left = `${snappedX}px`;
       node.style.top = `${snappedY}px`;
     };
@@ -414,11 +442,27 @@ function attachDragHandler(node, seatId, initialLayout, chairDim) {
       node.classList.remove("dragging");
       node.removeEventListener("pointermove", onMove);
       node.removeEventListener("pointerup", onUp);
-      renderFloorplan();
+      if (moved) renderFloorplan();
     };
 
     node.addEventListener("pointermove", onMove);
     node.addEventListener("pointerup", onUp);
+  });
+
+  node.addEventListener("dblclick", (e) => {
+    e.stopPropagation();
+    const seat = state.seats[seatId];
+    const currentLabel = formatShortLabel(seatId, seat);
+    const nextLabel = window.prompt(`修改座號（${seatId}，例如 T3-11）：`, currentLabel);
+    if (nextLabel === null) return;
+    const trimmed = nextLabel.trim();
+    if (!trimmed) return;
+    state.draftLabels[seatId] = trimmed;
+    const inferredTable = trimmed.includes("-") ? trimmed.split("-")[0] : "";
+    if (inferredTable && state.draftLayout[seatId]) {
+      state.draftLayout[seatId] = { ...state.draftLayout[seatId], table_id: inferredTable };
+    }
+    renderFloorplan();
   });
 }
 
@@ -448,11 +492,12 @@ function renderInspector() {
   els.dockAdminControls.classList.toggle("visible", showAdmin);
 
   if (showAdmin) {
+    const activeLayout = (state.isEditingLayout && state.draftLayout[seatId]) || seat.layout;
     if (document.activeElement !== els.inputSeatLabel) {
-      els.inputSeatLabel.value = seat.label || formatShortLabel(seatId, seat);
+      els.inputSeatLabel.value = formatShortLabel(seatId, seat);
     }
     if (document.activeElement !== els.inputTableId) {
-      els.inputTableId.value = seat.layout?.table_id || "";
+      els.inputTableId.value = activeLayout?.table_id || "";
     }
     document.querySelectorAll("[data-angle]").forEach((btn) => {
       btn.classList.toggle("active", Number(btn.dataset.angle) === state.selectedAngle);
@@ -471,7 +516,9 @@ async function saveDraftLayout() {
     const batch = writeBatch(state.db);
     for (const [seatId, layout] of Object.entries(state.draftLayout)) {
       const seatDoc = doc(state.db, "restaurants", state.restaurantId, "seats", seatId);
-      batch.set(seatDoc, { layout }, { merge: true });
+      const payload = { layout };
+      if (state.draftLabels[seatId]) payload.label = state.draftLabels[seatId];
+      batch.set(seatDoc, payload, { merge: true });
     }
     const restDoc = doc(state.db, "restaurants", state.restaurantId);
     batch.set(restDoc, { tables: state.draftTables }, { merge: true });
@@ -479,6 +526,7 @@ async function saveDraftLayout() {
   }
   state.isEditingLayout = false;
   state.draftLayout = {};
+  state.draftLabels = {};
   state.draftTables = [];
   syncAdminUi();
   renderFloorplan();
@@ -696,13 +744,27 @@ function bindEvents() {
 
   els.btnApplySeatMeta.addEventListener("click", async () => {
     if (!state.selectedSeatId) return;
-    const seat = state.seats[state.selectedSeatId];
-    const nextLabel = els.inputSeatLabel.value.trim() || state.selectedSeatId;
-    const nextTableId = els.inputTableId.value.trim();
-    const currentLayout = seat.layout || getEffectiveLayout(state.selectedSeatId, seat, 0);
-    await writeSeatUpdate(state.selectedSeatId, {
+    const seatId = state.selectedSeatId;
+    const seat = state.seats[seatId];
+    const nextLabel = els.inputSeatLabel.value.trim() || seatId;
+    const nextTableId =
+      els.inputTableId.value.trim() || (nextLabel.includes("-") ? nextLabel.split("-")[0] : "");
+    const currentLayout =
+      (state.isEditingLayout && state.draftLayout[seatId]) ||
+      seat.layout ||
+      getEffectiveLayout(seatId, seat, 0);
+    const nextLayout = { ...currentLayout, table_id: nextTableId, angle: state.selectedAngle };
+
+    if (state.isEditingLayout) {
+      state.draftLabels[seatId] = nextLabel;
+      state.draftLayout[seatId] = nextLayout;
+      renderFloorplan();
+      return;
+    }
+
+    await writeSeatUpdate(seatId, {
       label: nextLabel,
-      layout: { ...currentLayout, table_id: nextTableId, angle: state.selectedAngle },
+      layout: nextLayout,
     });
   });
 
@@ -711,12 +773,15 @@ function bindEvents() {
     if (state.isEditingLayout) {
       state.selectedSeatId = null;
       state.draftLayout = {};
+      state.draftLabels = {};
       Object.entries(state.seats).forEach(([id, seat], idx) => {
         state.draftLayout[id] = { ...getEffectiveLayout(id, seat, idx) };
+        if (seat.label) state.draftLabels[id] = seat.label;
       });
       state.draftTables = JSON.parse(JSON.stringify(state.tables || []));
     } else {
       state.draftLayout = {};
+      state.draftLabels = {};
       state.draftTables = [];
     }
     syncAdminUi();
