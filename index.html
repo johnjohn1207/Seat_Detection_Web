@@ -21,15 +21,12 @@
           <span class="legend-item"><span class="swatch swatch-avail"></span>空位</span>
           <span class="legend-item"><span class="swatch swatch-occ"></span>有人</span>
           <span class="legend-item"><span class="swatch swatch-check"></span>確認中</span>
-          <span class="legend-item"><span class="swatch swatch-manual">手</span>手動鎖定</span>
         </div>
 
         <div class="filter-bar" role="group" aria-label="空位篩選">
           <button class="seg-btn active" data-filter="all" type="button">全部</button>
           <button class="seg-btn" data-filter="available" type="button">只看空位</button>
           <button class="seg-btn" data-filter="pair" type="button">2 人以上相鄰</button>
-          <button class="seg-btn" data-filter="quad" type="button">4 人以上相鄰</button>
-          <button class="seg-btn" data-filter="outlet" type="button">有插座空位</button>
         </div>
       </div>
 
@@ -94,7 +91,7 @@
 
       <!-- 編輯排版時的頂部提示條 -->
       <div class="edit-banner" id="editBanner">
-        <span>排版編輯模式：拖曳椅子或桌子調整位置，可新增圓桌 / 長桌 / 吧台，完成後請按右側「儲存排版」。</span>
+        <span>排版編輯模式：拖曳椅子或桌子微調位置，完成後請按右側「儲存排版至雲端」。</span>
       </div>
 
       <!-- 即時 AI 辨識預覽子母窗（辨識執行中自動浮現） -->
@@ -153,7 +150,7 @@
         </div>
 
         <div class="inspector-empty" id="inspectorEmpty">
-          點選左側平面圖上的任一張椅子，即可查看狀態持續時間；管理員模式下可直接點掉或調整座號。
+          點選左側平面圖上的任一張椅子，即可查看狀態持續時間，並同步於實景對照視窗定位。
         </div>
 
         <div class="inspector-body" id="inspectorBody" style="display: none;">
@@ -169,15 +166,8 @@
             AI 即時偵測｜已空出 0 分 00 秒
           </div>
 
-          <!-- 管理員 POS 手動點位操作 -->
+          <!-- 管理員座位微調 -->
           <div class="admin-only-block" id="dockAdminControls">
-            <div class="sub-label">手動位子機控制</div>
-            <div class="pos-btn-grid">
-              <button class="pos-btn" data-override="auto" type="button">AI 自動</button>
-              <button class="pos-btn" data-override="occupied" type="button">點掉（有人）</button>
-              <button class="pos-btn" data-override="available" type="button">設為空位</button>
-            </div>
-
             <div class="sub-label">座位屬性</div>
             <div class="prop-grid">
               <label class="prop-field">
@@ -188,39 +178,18 @@
                 <span>所屬桌號</span>
                 <input id="inputTableId" type="text" maxlength="8" />
               </label>
-              <label class="prop-field">
-                <span>椅背角度（<strong id="angleDisplay">0°</strong>）</span>
-                <input id="inputAngle" type="range" min="0" max="355" step="5" value="0" />
-              </label>
-              <div class="angle-presets">
-                <button class="mini-btn" data-angle="0" type="button">上 0°</button>
-                <button class="mini-btn" data-angle="90" type="button">右 90°</button>
-                <button class="mini-btn" data-angle="180" type="button">下 180°</button>
-                <button class="mini-btn" data-angle="270" type="button">左 270°</button>
+              <div class="prop-field">
+                <span>椅背方向</span>
+                <div class="angle-presets">
+                  <button class="mini-btn" data-angle="0" type="button">上 0°</button>
+                  <button class="mini-btn" data-angle="90" type="button">右 90°</button>
+                  <button class="mini-btn" data-angle="180" type="button">下 180°</button>
+                  <button class="mini-btn" data-angle="270" type="button">左 270°</button>
+                </div>
               </div>
             </div>
             <button class="pos-btn full primary" id="btnApplySeatMeta" type="button">套用座位屬性</button>
           </div>
-        </div>
-
-        <!-- [新增功能 #4A] 編輯模式：選中桌子屬性 -->
-        <div class="table-inspector" id="tableInspector" style="display: none;">
-          <div class="sub-label">選中桌子設定（不規則桌椅）</div>
-          <div class="prop-grid">
-            <label class="prop-field">
-              <span>桌名</span>
-              <input id="inputCustomTableLabel" type="text" maxlength="10" />
-            </label>
-            <label class="prop-field">
-              <span>旋轉（<strong id="tableAngleDisplay">0°</strong>）</span>
-              <input id="inputCustomTableAngle" type="range" min="0" max="355" step="5" value="0" />
-            </label>
-            <label class="outlet-check-field">
-              <input id="chkCustomTableOutlet" type="checkbox" />
-              <span>此桌附電源插座（AC / USB）</span>
-            </label>
-          </div>
-          <button class="pos-btn full" id="btnDeleteSelectedTable" type="button">刪除此桌子</button>
         </div>
       </section>
 
@@ -242,13 +211,6 @@
 
         <div class="admin-tools" id="adminTools" style="display: none;">
           <button class="pos-btn full" id="btnToggleEdit" type="button">編輯平面圖排版</button>
-
-          <!-- [新增功能 #4A] 不規則桌椅工具列（編輯排版時顯示） -->
-          <div class="shape-tools" id="shapeTools" style="display: none;">
-            <button class="pos-btn" data-add-table="round" type="button">+ 圓桌</button>
-            <button class="pos-btn" data-add-table="rect" type="button">+ 長桌</button>
-            <button class="pos-btn" data-add-table="bar" type="button">+ 吧台</button>
-          </div>
 
           <button class="pos-btn full primary" id="btnSaveLayout" type="button" style="display: none;">
             儲存排版至雲端
@@ -277,6 +239,6 @@
     </aside>
   </div>
 
-  <script type="module" src="./app.js?v=16"></script>
+  <script type="module" src="./app.js?v=17"></script>
 </body>
 </html>

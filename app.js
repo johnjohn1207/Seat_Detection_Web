@@ -48,20 +48,11 @@ const els = {
   dockAdminControls: document.getElementById("dockAdminControls"),
   inputSeatLabel: document.getElementById("inputSeatLabel"),
   inputTableId: document.getElementById("inputTableId"),
-  inputAngle: document.getElementById("inputAngle"),
-  angleDisplay: document.getElementById("angleDisplay"),
   btnApplySeatMeta: document.getElementById("btnApplySeatMeta"),
-  tableInspector: document.getElementById("tableInspector"),
-  inputCustomTableLabel: document.getElementById("inputCustomTableLabel"),
-  inputCustomTableAngle: document.getElementById("inputCustomTableAngle"),
-  tableAngleDisplay: document.getElementById("tableAngleDisplay"),
-  chkCustomTableOutlet: document.getElementById("chkCustomTableOutlet"),
-  btnDeleteSelectedTable: document.getElementById("btnDeleteSelectedTable"),
   btnUserMode: document.getElementById("btnUserMode"),
   btnAdminMode: document.getElementById("btnAdminMode"),
   adminTools: document.getElementById("adminTools"),
   btnToggleEdit: document.getElementById("btnToggleEdit"),
-  shapeTools: document.getElementById("shapeTools"),
   btnSaveLayout: document.getElementById("btnSaveLayout"),
   btnClearFirestore: document.getElementById("btnClearFirestore"),
   runnerStatusText: document.getElementById("runnerStatusText"),
@@ -95,10 +86,10 @@ const state = {
   unsubscribeMeta: null,
   restaurantId: RESTAURANT_ID || "ui_dev",
   mode: "user", // "user" | "admin"
-  filter: "all", // "all" | "available" | "pair" | "quad" | "outlet"
+  filter: "all", // "all" | "available" | "pair"
   isEditingLayout: false,
   selectedSeatId: null,
-  selectedTableId: null,
+  selectedAngle: 0,
   seats: {},
   draftLayout: {},
   tables: [],
@@ -116,8 +107,9 @@ function formatShortLabel(seatId, seat) {
 }
 
 function resolveChairAngle(layout) {
-  if (typeof layout.angle === "number" && Number.isFinite(layout.angle)) {
-    return ((Math.round(layout.angle) % 360) + 360) % 360;
+  if (typeof layout?.angle === "number" && Number.isFinite(layout.angle)) {
+    const snapped = Math.round(layout.angle / 90) * 90;
+    return ((snapped % 360) + 360) % 360;
   }
   return 0;
 }
@@ -140,12 +132,11 @@ function getEffectiveLayout(seatId, seat, index) {
       angle: resolveChairAngle(seat.layout),
     };
   }
-  // 保底格狀排列（若外部程式寫入尚未帶 layout 的座位）
   const col = index % 6;
   const row = Math.floor(index / 6);
   return {
-    x: 160 + col * 96,
-    y: 130 + row * 96,
+    x: 120 + col * 100,
+    y: 110 + row * 96,
     table_id: "",
     angle: row % 2 === 0 ? 0 : 180,
   };
@@ -155,13 +146,6 @@ function normalizeStatus(raw) {
   if (raw === true || raw === "occupied") return "occupied";
   if (raw === false || raw === "available") return "available";
   return "checking";
-}
-
-function getEffectiveStatus(seat) {
-  if (seat.manual_override === "available" || seat.manual_override === "occupied") {
-    return seat.manual_override;
-  }
-  return normalizeStatus(seat.status);
 }
 
 function statusLabel(status) {
@@ -188,7 +172,7 @@ function computeMatchingSeatIds(seatEntries, chairDim) {
   }
   const availableNodes = [];
   seatEntries.forEach(([id, seat], idx) => {
-    if (getEffectiveStatus(seat) !== "available") return;
+    if (normalizeStatus(seat.status) !== "available") return;
     const layout = getEffectiveLayout(id, seat, idx);
     availableNodes.push({
       id,
@@ -201,29 +185,9 @@ function computeMatchingSeatIds(seatEntries, chairDim) {
     return new Set(availableNodes.map((n) => n.id));
   }
 
-  if (state.filter === "outlet") {
-    const activeTables = state.isEditingLayout ? state.draftTables : state.tables;
-    const outletTables = (activeTables || []).filter((t) => Boolean(t.has_outlet));
-    const matchedOutlet = new Set();
-    availableNodes.forEach((n) => {
-      const nearOutlet = outletTables.some((t) => {
-        const pad = 56;
-        return (
-          n.cx >= t.x - pad &&
-          n.cx <= t.x + t.w + pad &&
-          n.cy >= t.y - pad &&
-          n.cy <= t.y + t.h + pad
-        );
-      });
-      if (nearOutlet) matchedOutlet.add(n.id);
-    });
-    return matchedOutlet;
-  }
-
-  const minRequired = state.filter === "quad" ? 4 : 2;
+  // 2 人以上相鄰空位（2D 俯視歐氏距離 <= 120 px 連通分群）
   const visited = new Set();
   const matched = new Set();
-
   for (let i = 0; i < availableNodes.length; i += 1) {
     if (visited.has(i)) continue;
     const queue = [i];
@@ -244,7 +208,7 @@ function computeMatchingSeatIds(seatEntries, chairDim) {
         }
       }
     }
-    if (cluster.length >= minRequired) {
+    if (cluster.length >= 2) {
       cluster.forEach((id) => matched.add(id));
     }
   }
@@ -258,30 +222,17 @@ function renderWoodTables() {
 
   activeTables.forEach((tbl) => {
     const el = document.createElement("div");
-    el.className = `wood-table shape-${tbl.shape || "rect"}`;
-    if (state.isEditingLayout) {
-      el.classList.add("editable");
-      if (state.selectedTableId === tbl.id) el.classList.add("selected");
-    }
+    el.className = "wood-table shape-rect";
+    if (state.isEditingLayout) el.classList.add("editable");
     el.style.left = `${Math.round(tbl.x)}px`;
     el.style.top = `${Math.round(tbl.y)}px`;
     el.style.width = `${Math.round(tbl.w)}px`;
     el.style.height = `${Math.round(tbl.h)}px`;
-    el.style.transform = `rotate(${tbl.angle || 0}deg)`;
 
     const num = document.createElement("span");
     num.className = "wood-table-num";
-    num.style.transform = `rotate(${-(tbl.angle || 0)}deg)`;
     num.textContent = tbl.label || tbl.id;
     el.appendChild(num);
-
-    if (tbl.has_outlet) {
-      const outletTag = document.createElement("span");
-      outletTag.className = "outlet-tag";
-      outletTag.style.transform = `rotate(${-(tbl.angle || 0)}deg)`;
-      outletTag.textContent = "插座";
-      el.appendChild(outletTag);
-    }
 
     if (state.isEditingLayout) {
       attachTableDragHandler(el, tbl);
@@ -294,10 +245,6 @@ function attachTableDragHandler(el, tbl) {
   el.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    state.selectedTableId = tbl.id;
-    state.selectedSeatId = null;
-    renderTableInspector();
-
     el.setPointerCapture(e.pointerId);
     el.classList.add("dragging");
 
@@ -310,7 +257,7 @@ function attachTableDragHandler(el, tbl) {
       const rawX = origX + (moveEvent.clientX - startX);
       const rawY = origY + (moveEvent.clientY - startY);
       tbl.x = Math.max(36, Math.min(STAGE_W - tbl.w - 36, Math.round(rawX / GRID_STEP) * GRID_STEP));
-      tbl.y = Math.max(96, Math.min(STAGE_H - tbl.h - 56, Math.round(rawY / GRID_STEP) * GRID_STEP));
+      tbl.y = Math.max(76, Math.min(STAGE_H - tbl.h - 72, Math.round(rawY / GRID_STEP) * GRID_STEP));
       el.style.left = `${tbl.x}px`;
       el.style.top = `${tbl.y}px`;
     };
@@ -379,7 +326,7 @@ function renderFloorplan() {
   let available = 0;
   let occupied = 0;
   seatEntries.forEach(([, seat]) => {
-    const s = getEffectiveStatus(seat);
+    const s = normalizeStatus(seat.status);
     if (s === "available") available += 1;
     else if (s === "occupied") occupied += 1;
   });
@@ -393,8 +340,7 @@ function renderFloorplan() {
   els.seatsLayer.innerHTML = "";
   seatEntries.forEach(([seatId, seat], index) => {
     const layout = getEffectiveLayout(seatId, seat, index);
-    const effectiveStatus = getEffectiveStatus(seat);
-    const isLocked = seat.manual_override === "available" || seat.manual_override === "occupied";
+    const effectiveStatus = normalizeStatus(seat.status);
     const resolvedAngle = resolveChairAngle(layout);
 
     const node = document.createElement("div");
@@ -426,21 +372,12 @@ function renderFloorplan() {
     }
     node.appendChild(inner);
 
-    if (isLocked) {
-      const flag = document.createElement("span");
-      flag.className = "manual-flag";
-      flag.title = "管理員手動鎖定";
-      flag.style.transform = `rotate(${-resolvedAngle}deg)`;
-      flag.textContent = "手";
-      node.appendChild(flag);
-    }
-
     if (state.isEditingLayout) {
       attachDragHandler(node, seatId, { ...layout, angle: resolvedAngle }, chairDim);
     } else {
       node.addEventListener("click", () => {
         state.selectedSeatId = seatId;
-        state.selectedTableId = null;
+        state.selectedAngle = resolvedAngle;
         if (syncChannel) syncChannel.postMessage({ type: "select", seatId });
         renderFloorplan();
       });
@@ -450,7 +387,6 @@ function renderFloorplan() {
   });
 
   renderInspector();
-  renderTableInspector();
 }
 
 function attachDragHandler(node, seatId, initialLayout, chairDim) {
@@ -468,7 +404,7 @@ function attachDragHandler(node, seatId, initialLayout, chairDim) {
       const rawX = origX + (moveEvent.clientX - startX);
       const rawY = origY + (moveEvent.clientY - startY);
       const snappedX = Math.max(36, Math.min(STAGE_W - chairDim.w - 36, Math.round(rawX / GRID_STEP) * GRID_STEP));
-      const snappedY = Math.max(100, Math.min(STAGE_H - chairDim.h - 64, Math.round(rawY / GRID_STEP) * GRID_STEP));
+      const snappedY = Math.max(76, Math.min(STAGE_H - chairDim.h - 72, Math.round(rawY / GRID_STEP) * GRID_STEP));
       state.draftLayout[seatId] = { ...initialLayout, x: snappedX, y: snappedY };
       node.style.left = `${snappedX}px`;
       node.style.top = `${snappedY}px`;
@@ -491,7 +427,7 @@ function renderInspector() {
   const seat = seatId ? state.seats[seatId] : null;
 
   if (!seat) {
-    els.inspectorEmpty.style.display = state.selectedTableId ? "none" : "block";
+    els.inspectorEmpty.style.display = "block";
     els.inspectorBody.style.display = "none";
     return;
   }
@@ -499,59 +435,28 @@ function renderInspector() {
   els.inspectorEmpty.style.display = "none";
   els.inspectorBody.style.display = "block";
 
-  const effectiveStatus = getEffectiveStatus(seat);
-  const isLocked = seat.manual_override === "available" || seat.manual_override === "occupied";
-  const sourceText = isLocked ? "管理員手動鎖定" : "AI 即時偵測";
+  const effectiveStatus = normalizeStatus(seat.status);
   const actionWord = effectiveStatus === "available" ? "已空出" : effectiveStatus === "occupied" ? "已入座" : "確認中";
 
   els.dockSeatName.textContent = formatShortLabel(seatId, seat);
   els.dockSeatId.textContent = `ID: ${seatId}`;
   els.dockStatusBadge.textContent = statusLabel(effectiveStatus);
   els.dockStatusBadge.className = `status-tag ${effectiveStatus}`;
-  els.dockMetaText.textContent = `${sourceText}｜${actionWord} ${formatDuration(seat.updatedAtSec)}`;
+  els.dockMetaText.textContent = `AI 即時偵測｜${actionWord} ${formatDuration(seat.updatedAtSec)}`;
 
   const showAdmin = state.mode === "admin";
   els.dockAdminControls.classList.toggle("visible", showAdmin);
 
   if (showAdmin) {
-    const currentOverride = seat.manual_override || "auto";
-    document.querySelectorAll("[data-override]").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.override === currentOverride);
-    });
     if (document.activeElement !== els.inputSeatLabel) {
       els.inputSeatLabel.value = seat.label || formatShortLabel(seatId, seat);
     }
     if (document.activeElement !== els.inputTableId) {
       els.inputTableId.value = seat.layout?.table_id || "";
     }
-    if (document.activeElement !== els.inputAngle) {
-      const deg = resolveChairAngle(seat.layout || {});
-      els.inputAngle.value = String(deg);
-      els.angleDisplay.textContent = `${deg}°`;
-    }
-  }
-}
-
-function renderTableInspector() {
-  if (!state.isEditingLayout || !state.selectedTableId) {
-    els.tableInspector.style.display = "none";
-    return;
-  }
-  const tbl = state.draftTables.find((t) => t.id === state.selectedTableId);
-  if (!tbl) {
-    els.tableInspector.style.display = "none";
-    return;
-  }
-  els.tableInspector.style.display = "block";
-  if (document.activeElement !== els.inputCustomTableLabel) {
-    els.inputCustomTableLabel.value = tbl.label || tbl.id;
-  }
-  if (document.activeElement !== els.inputCustomTableAngle) {
-    els.inputCustomTableAngle.value = String(tbl.angle || 0);
-    els.tableAngleDisplay.textContent = `${tbl.angle || 0}°`;
-  }
-  if (els.chkCustomTableOutlet) {
-    els.chkCustomTableOutlet.checked = Boolean(tbl.has_outlet);
+    document.querySelectorAll("[data-angle]").forEach((btn) => {
+      btn.classList.toggle("active", Number(btn.dataset.angle) === state.selectedAngle);
+    });
   }
 }
 
@@ -573,7 +478,6 @@ async function saveDraftLayout() {
     await batch.commit();
   }
   state.isEditingLayout = false;
-  state.selectedTableId = null;
   state.draftLayout = {};
   state.draftTables = [];
   syncAdminUi();
@@ -581,8 +485,7 @@ async function saveDraftLayout() {
 }
 
 function canAccessAdmin() {
-  if (!state.isFirebaseLive) return false;
-  if (!state.authUser) return false;
+  if (!state.isFirebaseLive || !state.authUser) return false;
   if (!Array.isArray(ADMIN_EMAILS) || ADMIN_EMAILS.length === 0) return true;
   const email = (state.authUser.email || "").toLowerCase();
   return ADMIN_EMAILS.map((e) => e.toLowerCase()).includes(email);
@@ -593,7 +496,6 @@ function syncAdminUi() {
   if (!authed && state.mode === "admin") {
     state.mode = "user";
     state.isEditingLayout = false;
-    state.selectedTableId = null;
     state.draftLayout = {};
     state.draftTables = [];
   }
@@ -622,7 +524,6 @@ function syncAdminUi() {
   els.floorplanStage.classList.toggle("editing", state.isEditingLayout);
   els.editBanner.classList.toggle("visible", state.isEditingLayout);
   els.btnToggleEdit.textContent = state.isEditingLayout ? "取消編輯排版" : "編輯平面圖排版";
-  els.shapeTools.style.display = state.isEditingLayout ? "grid" : "none";
   els.btnSaveLayout.style.display = state.isEditingLayout ? "block" : "none";
   els.btnClearFirestore.style.display =
     state.isFirebaseLive && isAdmin && state.restaurantId !== "test" ? "block" : "none";
@@ -640,7 +541,6 @@ function subscribeFirestore(restaurantId) {
 
   state.restaurantId = restaurantId;
   state.selectedSeatId = null;
-  state.selectedTableId = null;
   state.isEditingLayout = false;
   state.draftLayout = {};
   state.draftTables = [];
@@ -724,7 +624,8 @@ function bindEvents() {
         });
       } else if (msg.type === "select") {
         state.selectedSeatId = msg.seatId || null;
-        state.selectedTableId = null;
+        const seat = state.selectedSeatId ? state.seats[state.selectedSeatId] : null;
+        state.selectedAngle = resolveChairAngle(seat?.layout);
         renderFloorplan();
       }
     });
@@ -733,7 +634,6 @@ function bindEvents() {
   els.btnUserMode.addEventListener("click", () => {
     state.mode = "user";
     state.isEditingLayout = false;
-    state.selectedTableId = null;
     state.draftLayout = {};
     state.draftTables = [];
     syncAdminUi();
@@ -785,22 +685,12 @@ function bindEvents() {
     });
   });
 
-  document.querySelectorAll("[data-override]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      if (!state.selectedSeatId) return;
-      const val = btn.dataset.override === "auto" ? null : btn.dataset.override;
-      await writeSeatUpdate(state.selectedSeatId, { manual_override: val });
-    });
-  });
-
-  els.inputAngle.addEventListener("input", () => {
-    els.angleDisplay.textContent = `${els.inputAngle.value}°`;
-  });
-
   document.querySelectorAll("[data-angle]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      els.inputAngle.value = btn.dataset.angle;
-      els.angleDisplay.textContent = `${btn.dataset.angle}°`;
+      state.selectedAngle = Number(btn.dataset.angle) || 0;
+      document.querySelectorAll("[data-angle]").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+      });
     });
   });
 
@@ -809,83 +699,23 @@ function bindEvents() {
     const seat = state.seats[state.selectedSeatId];
     const nextLabel = els.inputSeatLabel.value.trim() || state.selectedSeatId;
     const nextTableId = els.inputTableId.value.trim();
-    const nextAngle = Number(els.inputAngle.value) || 0;
     const currentLayout = seat.layout || getEffectiveLayout(state.selectedSeatId, seat, 0);
     await writeSeatUpdate(state.selectedSeatId, {
       label: nextLabel,
-      layout: { ...currentLayout, table_id: nextTableId, angle: nextAngle },
+      layout: { ...currentLayout, table_id: nextTableId, angle: state.selectedAngle },
     });
-  });
-
-  document.querySelectorAll("[data-add-table]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      if (!state.isEditingLayout) return;
-      const shape = btn.dataset.addTable;
-      const idx = state.draftTables.length + 1;
-      const preset =
-        shape === "round"
-          ? { w: 100, h: 100, label: `圓桌 ${idx}` }
-          : shape === "bar"
-            ? { w: 220, h: 42, label: `吧台 ${idx}` }
-            : { w: 150, h: 64, label: `T${idx}` };
-      const tbl = {
-        id: `tbl_${Date.now()}_${idx}`,
-        shape,
-        x: 360,
-        y: 220,
-        w: preset.w,
-        h: preset.h,
-        angle: 0,
-        label: preset.label,
-        has_outlet: false,
-      };
-      state.draftTables.push(tbl);
-      state.selectedTableId = tbl.id;
-      renderFloorplan();
-    });
-  });
-
-  els.inputCustomTableLabel.addEventListener("input", () => {
-    const tbl = state.draftTables.find((t) => t.id === state.selectedTableId);
-    if (!tbl) return;
-    tbl.label = els.inputCustomTableLabel.value;
-    renderFloorplan();
-  });
-
-  els.inputCustomTableAngle.addEventListener("input", () => {
-    const tbl = state.draftTables.find((t) => t.id === state.selectedTableId);
-    if (!tbl) return;
-    tbl.angle = Number(els.inputCustomTableAngle.value) || 0;
-    els.tableAngleDisplay.textContent = `${tbl.angle}°`;
-    renderFloorplan();
-  });
-
-  els.chkCustomTableOutlet.addEventListener("change", () => {
-    const tbl = state.draftTables.find((t) => t.id === state.selectedTableId);
-    if (!tbl) return;
-    tbl.has_outlet = els.chkCustomTableOutlet.checked;
-    renderFloorplan();
-  });
-
-  els.btnDeleteSelectedTable.addEventListener("click", () => {
-    if (!state.selectedTableId) return;
-    state.draftTables = state.draftTables.filter((t) => t.id !== state.selectedTableId);
-    state.selectedTableId = null;
-    renderFloorplan();
   });
 
   els.btnToggleEdit.addEventListener("click", () => {
     state.isEditingLayout = !state.isEditingLayout;
     if (state.isEditingLayout) {
       state.selectedSeatId = null;
-      state.selectedTableId = null;
       state.draftLayout = {};
       Object.entries(state.seats).forEach(([id, seat], idx) => {
         state.draftLayout[id] = { ...getEffectiveLayout(id, seat, idx) };
       });
       state.draftTables = JSON.parse(JSON.stringify(state.tables || []));
     } else {
-      state.selectedTableId = null;
       state.draftLayout = {};
       state.draftTables = [];
     }

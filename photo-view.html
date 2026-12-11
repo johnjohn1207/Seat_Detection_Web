@@ -179,9 +179,6 @@
     };
 
     function normalizeStatus(seat) {
-      if (seat.manual_override === "available" || seat.manual_override === "occupied") {
-        return seat.manual_override;
-      }
       if (seat.status === true || seat.status === "occupied") return "occupied";
       if (seat.status === false || seat.status === "available") return "available";
       return "checking";
