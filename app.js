@@ -857,6 +857,13 @@ function renderRunnerStatus(info, offline = false) {
     els.btnStopVideo.disabled = true;
     return;
   }
+  if (info.image_loaded) {
+    els.runnerStatusText.className = "runner-status running";
+    els.runnerStatusText.textContent = info.summary || `單圖建圖完成：${info.filename}`;
+    els.btnUploadVideo.disabled = false;
+    els.btnStopVideo.disabled = true;
+    return;
+  }
   if (info.running) {
     els.runnerStatusText.className = "runner-status running";
     els.runnerStatusText.textContent = `辨識中：${info.filename} -> ${info.restaurant_id}`;
@@ -869,7 +876,7 @@ function renderRunnerStatus(info, offline = false) {
     els.btnStopVideo.disabled = true;
   } else {
     els.runnerStatusText.className = "runner-status";
-    els.runnerStatusText.textContent = "本機辨識服務已就緒，可選擇空場開頭 .mp4 上傳";
+    els.runnerStatusText.textContent = "本機服務已就緒，可上傳 .jpg/.png 測建圖或 .mp4 跑辨識";
     els.btnUploadVideo.disabled = false;
     els.btnStopVideo.disabled = true;
   }
@@ -890,9 +897,10 @@ async function pollRunnerStatus() {
 async function handleUploadVideo() {
   const file = els.inputVideoFile?.files?.[0];
   if (!file) {
-    window.alert("請先選擇一支 .mp4 影片檔案。");
+    window.alert("請先選擇一張空場圖片（.jpg / .png）或 .mp4 影片檔案。");
     return;
   }
+  const isImage = file.type.startsWith("image/") || /\.(jpg|jpeg|png|webp|bmp)$/i.test(file.name);
   if (
     state.restaurantId === "test" &&
     !window.confirm("目前環境為團隊實機（test），確定要寫入 test 嗎？建議改切回 ui_dev。")
@@ -912,9 +920,11 @@ async function handleUploadVideo() {
 
   els.btnUploadVideo.disabled = true;
   els.runnerStatusText.className = "runner-status";
-  els.runnerStatusText.textContent = reinit
-    ? `重新空場建圖並啟動辨識：${file.name}...`
-    : `保留現有排版並啟動辨識：${file.name}...`;
+  els.runnerStatusText.textContent = isImage
+    ? `單圖切片建圖中：${file.name}...`
+    : reinit
+      ? `重新空場建圖並啟動辨識：${file.name}...`
+      : `保留現有排版並啟動辨識：${file.name}...`;
 
   try {
     const resp = await fetch(`${RUNNER_API_BASE}/api/upload?${params.toString()}`, {

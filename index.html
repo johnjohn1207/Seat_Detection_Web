@@ -220,18 +220,18 @@
             清空所有座位（ui_dev）
           </button>
 
-          <!-- 本機 MP4 影片上傳辨識面板 -->
+          <!-- 本機圖片建圖 / MP4 影片辨識面板 -->
           <div class="video-runner-box" id="videoRunnerBox">
-            <div class="sub-label">影片上傳辨識（本機 Python）</div>
+            <div class="sub-label">素材測試（圖片建圖 / 影片辨識）</div>
             <div class="runner-status" id="runnerStatusText">檢查本機辨識服務中</div>
-            <input class="file-input" id="inputVideoFile" type="file" accept="video/mp4,video/*" />
+            <input class="file-input" id="inputVideoFile" type="file" accept="video/mp4,video/*,image/jpeg,image/png,image/webp" />
             <div class="runner-opts">
               <label><input id="chkShowWindow" type="checkbox" checked /> 顯示辨識視窗</label>
               <label><input id="chkLoopVideo" type="checkbox" checked /> 循環播放</label>
               <label><input id="chkReinitLayout" type="checkbox" /> 重新空場建圖（會覆寫已存排版）</label>
             </div>
             <div class="runner-actions">
-              <button class="pos-btn primary" id="btnUploadVideo" type="button">上傳並辨識</button>
+              <button class="pos-btn primary" id="btnUploadVideo" type="button">上傳並執行</button>
               <button class="pos-btn" id="btnStopVideo" type="button" disabled>停止辨識</button>
             </div>
           </div>
@@ -240,6 +240,6 @@
     </aside>
   </div>
 
-  <script type="module" src="./app.js?v=19"></script>
+  <script type="module" src="./app.js?v=20"></script>
 </body>
 </html>
