@@ -59,6 +59,7 @@ const els = {
   inputVideoFile: document.getElementById("inputVideoFile"),
   chkShowWindow: document.getElementById("chkShowWindow"),
   chkLoopVideo: document.getElementById("chkLoopVideo"),
+  chkReinitLayout: document.getElementById("chkReinitLayout"),
   btnUploadVideo: document.getElementById("btnUploadVideo"),
   btnStopVideo: document.getElementById("btnStopVideo"),
   liveMonitor: document.getElementById("liveMonitor"),
@@ -899,17 +900,21 @@ async function handleUploadVideo() {
     return;
   }
 
+  const reinit = Boolean(els.chkReinitLayout?.checked);
   const params = new URLSearchParams({
     filename: file.name,
     restaurant_id: state.restaurantId,
     chair_conf: "0.20",
     loop: els.chkLoopVideo.checked ? "1" : "0",
     headless: els.chkShowWindow.checked ? "0" : "1",
+    reinit: reinit ? "1" : "0",
   });
 
   els.btnUploadVideo.disabled = true;
   els.runnerStatusText.className = "runner-status";
-  els.runnerStatusText.textContent = `空場建圖並啟動辨識：${file.name}...`;
+  els.runnerStatusText.textContent = reinit
+    ? `重新空場建圖並啟動辨識：${file.name}...`
+    : `保留現有排版並啟動辨識：${file.name}...`;
 
   try {
     const resp = await fetch(`${RUNNER_API_BASE}/api/upload?${params.toString()}`, {
