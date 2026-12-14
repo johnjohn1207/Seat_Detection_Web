@@ -60,6 +60,8 @@ const els = {
   chkShowWindow: document.getElementById("chkShowWindow"),
   chkLoopVideo: document.getElementById("chkLoopVideo"),
   chkReinitLayout: document.getElementById("chkReinitLayout"),
+  chkUseGemini: document.getElementById("chkUseGemini"),
+  inputGeminiKey: document.getElementById("inputGeminiKey"),
   btnUploadVideo: document.getElementById("btnUploadVideo"),
   btnStopVideo: document.getElementById("btnStopVideo"),
   liveMonitor: document.getElementById("liveMonitor"),
@@ -809,6 +811,26 @@ function bindEvents() {
   els.btnUploadVideo.addEventListener("click", handleUploadVideo);
   els.btnStopVideo.addEventListener("click", handleStopVideo);
 
+  // 管理員本機暫存 Gemini API Key（僅存於本機瀏覽器 localStorage，絕不寫入 Firestore）
+  if (els.inputGeminiKey && els.chkUseGemini) {
+    try {
+      const savedKey = window.localStorage.getItem("seat_mvp_gemini_key") || "";
+      if (savedKey) els.inputGeminiKey.value = savedKey;
+    } catch {
+      // ignore storage errors
+    }
+    els.chkUseGemini.addEventListener("change", () => {
+      els.inputGeminiKey.style.display = els.chkUseGemini.checked ? "block" : "none";
+    });
+    els.inputGeminiKey.addEventListener("input", () => {
+      try {
+        window.localStorage.setItem("seat_mvp_gemini_key", els.inputGeminiKey.value.trim());
+      } catch {
+        // ignore storage errors
+      }
+    });
+  }
+
   els.btnToggleMonitorSize.addEventListener("click", () => {
     const expanded = els.liveMonitor.classList.toggle("expanded");
     els.btnToggleMonitorSize.textContent = expanded ? "縮小" : "放大";
@@ -909,6 +931,13 @@ async function handleUploadVideo() {
   }
 
   const reinit = Boolean(els.chkReinitLayout?.checked);
+  const useGemini = Boolean(els.chkUseGemini?.checked);
+  const geminiKey = (els.inputGeminiKey?.value || "").trim();
+  if (useGemini && !geminiKey) {
+    window.alert("已勾選「使用 Gemini 視覺建圖」，請先貼上你的 Gemini API Key（或取消勾選改用本機 YOLO）。");
+    return;
+  }
+
   const params = new URLSearchParams({
     filename: file.name,
     restaurant_id: state.restaurantId,
@@ -916,20 +945,27 @@ async function handleUploadVideo() {
     loop: els.chkLoopVideo.checked ? "1" : "0",
     headless: els.chkShowWindow.checked ? "0" : "1",
     reinit: reinit ? "1" : "0",
+    use_gemini: useGemini ? "1" : "0",
   });
+
+  const reqHeaders = { "Content-Type": "application/octet-stream" };
+  if (useGemini && geminiKey) {
+    reqHeaders["X-Gemini-Api-Key"] = geminiKey;
+  }
 
   els.btnUploadVideo.disabled = true;
   els.runnerStatusText.className = "runner-status";
+  const engineLabel = useGemini ? "Gemini 視覺建圖" : "單圖切片建圖";
   els.runnerStatusText.textContent = isImage
-    ? `單圖切片建圖中：${file.name}...`
+    ? `${engineLabel}中：${file.name}...`
     : reinit
-      ? `重新空場建圖並啟動辨識：${file.name}...`
+      ? `重新空場建圖（${useGemini ? "Gemini" : "YOLO"}）並啟動辨識：${file.name}...`
       : `保留現有排版並啟動辨識：${file.name}...`;
 
   try {
     const resp = await fetch(`${RUNNER_API_BASE}/api/upload?${params.toString()}`, {
       method: "POST",
-      headers: { "Content-Type": "application/octet-stream" },
+      headers: reqHeaders,
       body: file,
     });
     const data = await resp.json();

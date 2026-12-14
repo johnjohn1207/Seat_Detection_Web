@@ -229,7 +229,16 @@
               <label><input id="chkShowWindow" type="checkbox" checked /> 顯示辨識視窗</label>
               <label><input id="chkLoopVideo" type="checkbox" checked /> 循環播放</label>
               <label><input id="chkReinitLayout" type="checkbox" /> 重新空場建圖（會覆寫已存排版）</label>
+              <label><input id="chkUseGemini" type="checkbox" /> 使用 Gemini 視覺建圖（外部 AI）</label>
             </div>
+            <input
+              class="file-input"
+              id="inputGeminiKey"
+              type="password"
+              placeholder="貼上 Gemini API Key（僅存本機瀏覽器，不上傳雲端）"
+              autocomplete="off"
+              style="display: none; margin-top: 4px;"
+            />
             <div class="runner-actions">
               <button class="pos-btn primary" id="btnUploadVideo" type="button">上傳並執行</button>
               <button class="pos-btn" id="btnStopVideo" type="button" disabled>停止辨識</button>
@@ -240,6 +249,6 @@
     </aside>
   </div>
 
-  <script type="module" src="./app.js?v=20"></script>
+  <script type="module" src="./app.js?v=21"></script>
 </body>
 </html>
